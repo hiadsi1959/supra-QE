@@ -1,0 +1,50 @@
+! EPW pour Nb — Wannierisation + Éliashberg
+&inputepw
+    prefix         = 'Nb'
+    outdir         = '/home/hiadsi/supra-QE/outputs/Nb/'
+    amass(1)  = 92.9064
+
+    dvscf_dir      = './save/'
+
+    elph           = .true.
+    epbwrite       = .true.
+    epbread        = .false.
+    epwwrite       = .true.
+    epwread        = .false.
+    etf_mem        = 1
+
+    ! Wannierisation
+    wannierize     = .true.
+    ! Projections auto : Nb:d (nbndsub = 5). À vérifier sur les bandes.
+    nbndsub        = 5
+    num_iter       = 500
+    ! Fenêtres Wannier (eV QE absolus, pas EF=0) :
+    ! calculées automatiquement au lancement depuis le NSCF.
+    proj(1)   = 'Nb:d'
+
+    ! Surface de Fermi / smearing
+    fsthick        = 0.4000
+    degaussw       = 0.0500
+    degaussq       = 0.5000
+    nsmear         = 1
+    delta_smear    = 0.0400
+
+    ! Éliashberg → Tc, Δ (non magnétique ou non collinéaire)
+    eliashberg     = .true.
+    liso           = .true.
+    limag          = .true.
+    lpade          = .true.
+    lacon          = .false.
+    conv_thr_iaxis = 1.0d-3
+    conv_thr_racon = 1.0d-3
+    muc            = 0.1000
+    wscut          = 1.0000
+    nstemp         = 30
+    temps          = 30.0000
+
+    ! Grilles
+    nk1 = 8, nk2 = 8, nk3 = 8
+    nq1 = 4, nq2 = 4, nq3 = 4
+    nkf1 = 40, nkf2 = 40, nkf3 = 40
+    nqf1 = 40, nqf2 = 40, nqf3 = 40
+/

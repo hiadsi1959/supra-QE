@@ -1,0 +1,32 @@
+&CONTROL
+    calculation = 'scf'
+    restart_mode = 'from_scratch'
+    prefix = 'Si'
+    outdir = '/home/hiadsi/supra-QE/outputs/Si/'
+    pseudo_dir = '/home/hiadsi/supra-QE/pseudos/'
+    verbosity = 'high'
+/
+&SYSTEM
+    ibrav = 2
+    celldm(1) = 10.3355894965
+    nat = 2
+    ntyp = 1
+    ecutwfc = 60.0
+    ecutrho = 480.0
+    occupations = 'smearing'
+    smearing = 'gaussian'
+    degauss = 0.01
+/
+&ELECTRONS
+    conv_thr = 1.0d-10
+    mixing_beta = 0.7
+/
+ATOMIC_SPECIES
+ Si  28.0855  Si.pbe-n-kjpaw_psl.1.0.0.UPF
+
+ATOMIC_POSITIONS (crystal)
+ Si   0.0000000000    0.0000000000    0.0000000000
+ Si   0.2500000000    0.2500000000    0.2500000000
+
+K_POINTS (automatic)
+ 12 12 12  0 0 0

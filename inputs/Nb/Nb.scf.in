@@ -1,0 +1,34 @@
+&CONTROL
+    calculation = 'scf'
+    prefix      = 'Nb'
+    outdir      = '/home/hiadsi/supra-QE/outputs/Nb/'
+    pseudo_dir  = '/home/hiadsi/supra-QE/pseudos/'
+    tprnfor     = .true.
+    tstress     = .true.
+    verbosity   = 'high'
+/
+&SYSTEM
+    ibrav = 3
+    celldm(1) = 6.32900000
+    nat   = 1
+    ntyp  = 1
+    ecutwfc = 60.00
+    ecutrho = 480.00
+    occupations = 'smearing'
+    smearing    = 'mv'
+    degauss     = 0.020000
+    nbnd = 16
+/
+&ELECTRONS
+    conv_thr     = 1.0d-10
+    mixing_beta  = 0.7d0
+    diagonalization = 'david'
+/
+ATOMIC_SPECIES
+  Nb     92.9064  Nb_oncv.UPF
+
+ATOMIC_POSITIONS crystal
+  Nb    0.0000000000   0.0000000000   0.0000000000
+
+K_POINTS automatic
+  12 12 12  0 0 0

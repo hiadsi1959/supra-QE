@@ -1,0 +1,3 @@
+# Les binaires QE (pw.x, epw.x, …) sont associés ici par :
+#   ./scripts/associer_binaires_qe.sh /chemin/vers/qe/bin
+# Ne pas compiler dans ce dossier — ce sont des liens vers ton installation QE.

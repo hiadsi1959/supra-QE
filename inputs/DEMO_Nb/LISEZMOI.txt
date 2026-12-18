@@ -1,0 +1,3 @@
+Materiau de demonstration Supra-QE : sorties SYNTHETIQUES, aucune valeur
+physique publiable. Pour tout retirer :
+    rm -rf inputs/DEMO_Nb outputs/DEMO_Nb

@@ -1,0 +1,6 @@
+&INPUT
+    fildyn = 'matdyn'
+    flfrc  = 'ifc.fc'
+    zasr   = 'simple'
+    la2F   = .true.
+/

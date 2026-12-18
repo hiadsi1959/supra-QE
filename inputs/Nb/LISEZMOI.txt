@@ -1,0 +1,24 @@
+Cas test Supra-QE — Niobium (Nb)
+================================
+
+Arborescence :
+  inputs/Nb/                    ← prérequis (vc-relax + scf)
+  inputs/Nb/classic/            ← inputs workflow classique (générés par l'UI)
+  inputs/Nb/epw/                ← inputs workflow EPW
+  outputs/Nb/                   ← sorties QE communes prérequis
+  outputs/Nb/classic/           ← sorties workflow classique
+  outputs/Nb/epw/               ← sorties workflow EPW
+
+Fichiers prérequis attendus par l'interface :
+  inputs/Nb/Nb.vc-relax.out
+  inputs/Nb/Nb.scf.out  OU  inputs/Nb/Nb.scf_prereq.out
+
+Les fichiers *.out fournis par défaut sont des PLACEHOLDERS (DEMO UI).
+Pour un calcul réel :
+  1. Copier Nb.pbe-spn-kjpaw_psl.1.0.0.UPF dans pseudos/
+  2. cd inputs/Nb && pw.x < Nb.vc-relax.in > Nb.vc-relax.out
+  3. Mettre à jour ATOMIC_POSITIONS / celldm dans Nb.scf_prereq.in si besoin
+  4. pw.x < Nb.scf_prereq.in > Nb.scf_prereq.out
+  5. ./DEMARRER.sh → interface → matériau « Nb » → Vérifier prérequis
+
+Regénérer cette arborescence : ./scripts/preparer_cas_test_Nb.sh

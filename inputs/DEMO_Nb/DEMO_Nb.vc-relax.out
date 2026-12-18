@@ -1,0 +1,26 @@
+! =============================================================================
+! PLACEHOLDER Supra-QE — Nb.vc-relax.out (DEMO interface)
+! Contient JOB DONE + « Begin final coordinates » pour tester l'UI.
+! Remplacer par une vraie sortie pw.x avant tout calcul scientifique.
+! =============================================================================
+
+     Program PWSCF v.7.3 starts on ...
+
+     bravais-lattice index     =            3
+     kinetic-energy cutoff     =          60.0 Ry
+     charge density cutoff     =         480.0 Ry
+
+ATOMIC_SPECIES
+  Nb   92.906400  Nb.pbe-spn-kjpaw_psl.1.0.0.UPF
+
+     Begin final coordinates
+     alat = 6.32900000
+CELL_PARAMETERS (alat= 6.32900000)
+   1.000000000   0.000000000   0.000000000
+   0.000000000   1.000000000   0.000000000
+   0.000000000   0.000000000   1.000000000
+ATOMIC_POSITIONS crystal
+  Nb   0.0000000000   0.0000000000   0.0000000000
+  Nb   0.5000000000   0.5000000000   0.5000000000
+
+     JOB DONE.

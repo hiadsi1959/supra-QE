@@ -1,0 +1,9 @@
+! Surface de Fermi → XCrySDen (standard QE / Supra-QE)
+! 1. fs.x < Nb.fs.in > Nb.fs.out
+! 2. xcrysden --bxsf Nb.bxsf
+! Prérequis : pw.x SCF + NSCF (grille k régulière)
+
+&fermi
+  prefix = 'Nb'
+  outdir = '/home/hiadsi/supra-QE/outputs/Nb/'
+/

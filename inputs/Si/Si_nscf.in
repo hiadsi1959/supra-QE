@@ -1,0 +1,51 @@
+! =============================================================================
+! pw.x — NSCF après un SCF déjà fait dans CE run EOS (même dossier work/…/wf1_eos…).
+!
+! Vérification prefix / outdir (obligatoire avant chaque lancement) :
+!   1) Ouvrir dans CE run :  1_eos_volumes/scf_eq.in
+!   2) Recopier À L’IDENTIQUE dans ce fichier les lignes prefix, outdir, pseudo_dir
+!      et ATOMIC_SPECIES (même .UPF). Si votre gabarit EOS utilise un autre prefix
+!      que scf_eq, remplacez-le aussi ci‑dessous : le NSCF lit …/<prefix>.save.
+!   3) Aligner celldm / positions avec ce même scf_eq.in.
+!
+! Rappel chemins :
+!   • Fichier « -in » : dans le dossier du run (copie possible depuis inputs/).
+!   • restart_mode = restart + calculation = nscf : réutilise les fonctions d’onde du SCF.
+! =============================================================================
+
+&CONTROL
+    calculation = 'nscf'
+    restart_mode = 'restart'
+    prefix = 'scf_eq'
+    outdir = './out_scf_eq/'
+    pseudo_dir = './pseudos/PBE/'
+    verbosity = 'high'
+/
+
+&SYSTEM
+    ibrav = 2
+    celldm(1) = 10.335740310518
+    nat = 2
+    ntyp = 1
+    ecutwfc = 60.0
+    ecutrho = 480.0
+    occupations = 'smearing'
+    smearing = 'gaussian'
+    degauss = 0.01
+    nbnd = 48
+/
+
+&ELECTRONS
+    conv_thr = 1.0d-10
+    mixing_beta = 0.7
+/
+
+ATOMIC_SPECIES
+ Si  28.0855  Si.pbe-n-kjpaw_psl.1.0.0.UPF
+
+ATOMIC_POSITIONS (crystal)
+ Si   0.0000000000    0.0000000000    0.0000000000
+ Si   0.2500000000    0.2500000000    0.2500000000
+
+K_POINTS (automatic)
+ 12 12 12  0 0 0

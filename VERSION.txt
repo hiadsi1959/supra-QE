@@ -1,0 +1,3 @@
+Supra-QE v1.5.10
+Release date: 2026-12-18
+Archive: supra-QE_v1.5.10 (sans outputs/, sans config.env, sans .venv/, sans binaires QE)

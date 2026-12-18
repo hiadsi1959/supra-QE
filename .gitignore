@@ -1,0 +1,36 @@
+# Configuration locale (machine) — utiliser config.env.example + configurer.sh
+config.env
+
+# Python / runtime
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Outils éditeur
+.cursor/
+.claude/
+
+# Logs et processus
+logs/
+tmp/
+*.pid
+input_tmp.in
+dist/
+**/CRASH
+
+# Données de calcul (optionnel : versionner inputs/ exemples seulement)
+outputs/
+inputs/**/elph_dir/
+inputs/**/_ph0/
+inputs/**/*.save/
+inputs/**/*.dyn*
+inputs/**/*.xml
+inputs/**/*.dat
+inputs/**/*.wfc*
+inputs/**/matdyn[0-9]*
+
+# Binaires QE associés localement (liens ; recréer via scripts/associer_binaires_qe.sh)
+bin/*.x
+bin/pp.py
+!bin/.gitkeep

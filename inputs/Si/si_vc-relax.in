@@ -1,0 +1,53 @@
+!
+! Silicium diamant — Relaxation complète (cellule + positions)
+! Paramètres renforcés pour garantir la stabilité dynamique (phonons)
+!
+
+&CONTROL
+    calculation  = 'vc-relax'
+    restart_mode = 'from_scratch'
+    prefix       = 'Si'
+    outdir       = './outputs/'
+    pseudo_dir   = './pseudos/PBE/'
+    verbosity    = 'high'
+    ! Seuils de convergence renforcés pour la relaxation
+    forc_conv_thr = 1.0d-4
+    etot_conv_thr = 1.0d-5
+/
+
+&SYSTEM
+    ibrav       = 2
+    celldm(1)   = 10.261
+    nat         = 2
+    ntyp        = 1
+    ecutwfc     = 60.0
+    ecutrho     = 480.0
+    occupations = 'smearing'
+    smearing    = 'gaussian'
+    degauss     = 0.01
+/
+
+&ELECTRONS
+    conv_thr    = 1.0d-10  ! Précision accrue pour les forces
+    mixing_beta = 0.7
+/
+
+&IONS
+    ion_dynamics = 'bfgs'
+/
+
+&CELL
+    cell_dynamics = 'bfgs'
+    press         = 0.0
+    cell_dofree   = 'all'
+/
+
+ATOMIC_SPECIES
+ Si  28.0855  Si.pbe-n-kjpaw_psl.1.0.0.UPF
+
+ATOMIC_POSITIONS crystal
+ Si 0.000000000  0.000000000  0.000000000
+ Si 0.250000000  0.250000000  0.250000000
+
+K_POINTS automatic
+ 12 12 12  0 0 0  ! Grille doublée pour une meilleure convergence du stress

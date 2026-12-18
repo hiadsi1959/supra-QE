@@ -1,0 +1,16 @@
+! Supra-QE — matdyn.x (la2F) pour Si
+! μ* = 0.1000 appliqué dans l'onglet Résultats, pas ici.
+&INPUT
+    asr        = 'simple'
+    flfrc      = 'ifc.fc'
+    flfrq      = 'freq.gp'
+    fldos      = 'phonon.dos'
+    flvec      = 'matdyn.modes'
+    dos        = .true.
+    nk1        = 8
+    nk2        = 8
+    nk3        = 8
+    DeltaE     = 1.000
+    la2F       = .true.
+    amass(1) = 28.0855
+/
