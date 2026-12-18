@@ -257,7 +257,7 @@ def eph_machine_recommendations(
         k_scf = [8, 8, 8]
         k_classic = [12, 12, 12]
         k_epw = [6, 6, 6]
-        nkf = 20
+        nkf = 12 if mem_eff < 16 else 16
         notes.append(
             "Profil « smoke » : valider la chaîne (JOB DONE) avant de densifier k/q.")
     elif modest:
@@ -584,6 +584,7 @@ _API_ROUTE_METHODS: Tuple[Tuple[str, str], ...] = (
     ('POST', '/api/results/compare'),
     ('POST', '/api/viz/fermi-surface'),
     ('POST', '/api/viz/fermi-mesh'),
+    ('POST', '/api/viz/ensure-bxsf'),
     ('POST', '/api/results/alpha2F'),
     ('POST', '/api/results/explore'),
     ('GET', '/api/relaxed/list'),
@@ -1189,6 +1190,9 @@ def _out_flags(path: Path) -> Tuple[bool, bool, Optional[str]]:
         return False, False, None
     seg = _qe_out_active_segment(tail)
     job_done = 'JOB DONE' in seg
+    if (not job_done and 'Total program execution' in seg
+            and re.search(r'\bEPW\s*:', seg)):
+        job_done = True
     if _QE_DISK_FULL_RE.search(seg):
         return job_done, True, 'disk_full'
     err_match = _QE_ERROR_RE.search(seg)
@@ -1578,11 +1582,19 @@ def _qe_unbuffer_env(env: dict) -> dict:
     return env
 
 
-def _wrap_qe_cmd(cmd: list) -> list:
+def _wrap_qe_cmd(cmd: list, *, unlimited_stack: bool = False) -> list:
+    # epw.x (etf_mem=1) alloue des tableaux automatiques ~ nkf³ sur la pile
+    # (vmewan2bloch_batch) : la pile Linux par défaut (8 Mo) → SIGSEGV.
+    inner = list(cmd)
     stdbuf = shutil.which('stdbuf')
     if stdbuf:
-        return [stdbuf, '-oL', '-eL', *cmd]
-    return cmd
+        inner = [stdbuf, '-oL', '-eL', *inner]
+    if unlimited_stack:
+        return [
+            'bash', '-c', 'ulimit -s unlimited 2>/dev/null; exec "$@"',
+            'qe-stack', *inner,
+        ]
+    return inner
 
 
 def _qe_mpi_extra_args(program: str, nprocs: int) -> List[str]:
@@ -1590,8 +1602,8 @@ def _qe_mpi_extra_args(program: str, nprocs: int) -> List[str]:
     EPW 6.1 : nproc == npool × nimage (readin.f90).
     Sans ``-npool``, QE garde npool=1 alors que mpirun -np N → abort immédiat.
     """
-    if program == 'epw.x' and nprocs > 1:
-        return ['-npool', str(nprocs)]
+    if program == 'epw.x':
+        return ['-npool', str(max(1, nprocs))]
     return []
 
 
@@ -1627,13 +1639,21 @@ def _launch_in_background(job_id: str, program: str, input_path: Path,
 
     mpirun = detect_mpirun()
     extra = _qe_mpi_extra_args(program, nprocs)
-    if nprocs > 1 and mpirun:
-        cmd = _wrap_qe_cmd([mpirun, '-np', str(nprocs), str(binary), *extra])
-        mode = f"MPI {nprocs} procs"
+    # epw.x est lié Intel MPI / MKL BLACS : sans mpirun le tas casse après kgmap
+    # (malloc unaligned tcache) même à 1 rang.
+    use_mpi = bool(mpirun) and (nprocs > 1 or program == 'epw.x')
+    np_launch = max(1, nprocs)
+    stack = program == 'epw.x'
+    if use_mpi:
+        cmd = _wrap_qe_cmd(
+            [mpirun, '-np', str(np_launch), str(binary), *extra],
+            unlimited_stack=stack,
+        )
+        mode = f"MPI {np_launch} procs"
         if extra:
             mode += ' ' + ' '.join(extra)
     else:
-        cmd = _wrap_qe_cmd([str(binary), *extra])
+        cmd = _wrap_qe_cmd([str(binary), *extra], unlimited_stack=stack)
         mode = "séquentiel"
 
     env = _qe_unbuffer_env(os.environ.copy())
@@ -1842,15 +1862,32 @@ def _epw_dyn_source(workdir: Path, prefix: str, iq: int) -> Optional[Path]:
 
 
 def _epw_dvscf_source(workdir: Path, prefix: str, iq: int) -> Optional[Path]:
-    """fildvscf réel : prefix.dvscf* ou prefix.aldv* (Nb)."""
+    """fildvscf réel : prefix.dvscf*, prefix.aldv*, ou prefix.fildvscf (ex. Nb.Nb.dvscf1)."""
     ph0 = workdir / '_ph0'
+    if not ph0.is_dir() and workdir.name in ('epw', 'classic', 'sscha'):
+        ph0 = workdir.parent / '_ph0'
     root = ph0 if iq <= 1 else ph0 / f'{prefix}.q_{iq}'
     names = [
         f'{prefix}.dvscf1', f'{prefix}.dvscf',
         f'{prefix}.aldv1', f'{prefix}.aldv',
+        f'{prefix}.{prefix}.dvscf1', f'{prefix}.{prefix}.dvscf',
     ]
     for name in names:
         p = root / name
+        if _epw_file_ok(p, 1):
+            return p
+    if not root.is_dir():
+        return None
+    try:
+        cands = sorted(
+            p for p in root.iterdir()
+            if p.is_file() and (
+                'dvscf' in p.name.lower() or 'aldv' in p.name.lower()
+            )
+        )
+    except OSError:
+        return None
+    for p in cands:
         if _epw_file_ok(p, 1):
             return p
     return None
@@ -1947,10 +1984,10 @@ def _epw_pp_missing_message(prefix: str, wd_rel: str, inspect: Dict[str, Any]) -
     if inspect.get('dvscf'):
         parts.append(
             f"dvscf trouvés sous un autre nom : {len(inspect['dvscf'])} fichier(s) "
-            f"(souvent {prefix}.aldv1)."
+            f"(souvent {prefix}.aldv1 ou {prefix}.{prefix}.dvscf1)."
         )
     n_xml = len(inspect.get('dynmat_xml') or [])
-    if n_xml:
+    if n_xml and (miss_dyn or 'dyn0' in miss or 'dyn1' in miss):
         parts.append(
             f"_ph0/{prefix}.phsave/ a {n_xml} dynmat XML — ce n'est pas le "
             "format fildyn attendu par pp.py."
@@ -2232,12 +2269,27 @@ def api_run():
             _security_log(f"SECURITY: /api/run epw.in refusé : {epw_err}")
             return jsonify({'ok': False, 'error': epw_err}), 400
 
+        if program == 'epw.x':
+            mem_hw = _host_hw().get('mem_gb')
+            if mem_hw is not None and mem_hw < 16 and nprocs > 1:
+                nprocs = 1
+                preflight_notes_epw_np = (
+                    f"epw.x : nprocs ramené à 1 ({mem_hw:.0f} Go RAM — "
+                    "malloc kgmap en MPI)."
+                )
+            else:
+                preflight_notes_epw_np = None
+        else:
+            preflight_notes_epw_np = None
+
         cell_err = EPWPF.validate_cell_for_launch(program, inp, workdir)
         if cell_err:
             _security_log(f"SECURITY: /api/run maille refusée ({program}) : {cell_err}")
             return jsonify({'ok': False, 'error': cell_err}), 400
 
         preflight_notes: List[str] = []
+        if preflight_notes_epw_np:
+            preflight_notes.append(preflight_notes_epw_np)
         if program == 'pw.x':
             preflight_notes.extend(EPWPF.prepare_nscf_launch(inp))
         elif program == 'epw.x':
@@ -2957,6 +3009,56 @@ def api_results_compare():
     })
 
 
+def _nscf_xml_for_material(material: str) -> Optional[Path]:
+    mat = (material or "").strip()
+    if not mat:
+        return None
+    candidates = [
+        OUTPUTS_DIR / mat / f"{mat}.save" / "data-file-schema.xml",
+        OUTPUTS_DIR / mat / "epw" / f"{mat}.save" / "data-file-schema.xml",
+        OUTPUTS_DIR / mat / "classic" / f"{mat}.save" / "data-file-schema.xml",
+    ]
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
+
+
+def _ensure_bxsf_from_xml(material: str) -> Dict[str, Any]:
+    """Si fs.x ne peut pas tourner (NSCF crystal), reconstruit le .bxsf depuis le XML."""
+    mat = (material or "").strip()
+    xml_path = _nscf_xml_for_material(mat)
+    if not xml_path:
+        return {"ok": False, "error": "XML NSCF introuvable (prefix.save/data-file-schema.xml)."}
+    dest_dir = OUTPUTS_DIR / mat / "epw"
+    if not dest_dir.is_dir():
+        dest_dir = OUTPUTS_DIR / mat
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{mat}.bxsf"
+    info = SR.write_bxsf_from_qe_xml_file(xml_path, dest)
+    if not info.get("ok"):
+        return {
+            "ok": False,
+            "error": info.get("error") or "Reconstruction BXSF impossible.",
+            "nk": info.get("nk"),
+            "nks": info.get("nks"),
+        }
+    return {
+        "ok": True,
+        "bxsf_path": _repo_rel_path(dest),
+        "source": "nscf_xml",
+        "nk": info.get("nk"),
+        "nks": info.get("nks"),
+        "nbnd": info.get("nbnd"),
+        "ef_eV": info.get("ef_eV"),
+        "message": (
+            f"Surface de Fermi reconstruite depuis le NSCF "
+            f"({info.get('nks')} k, maille {info.get('nk')}) — "
+            "fs.x exige K_POINTS automatic, le NSCF EPW est une liste crystal."
+        ),
+    }
+
+
 def _locate_bxsf(material: str, rel_hint: str = "") -> Optional[Path]:
     """Cherche un fichier .bxsf (surface de Fermi pour XCrySDen)."""
     if rel_hint:
@@ -3000,6 +3102,26 @@ def _repo_rel_path(p: Path) -> str:
         return str(p)
 
 
+@app.route('/api/viz/ensure-bxsf', methods=['POST'])
+def api_viz_ensure_bxsf():
+    """Produit un .bxsf (fs.x si déjà là, sinon reconstruction depuis le XML NSCF)."""
+    data = request.get_json(force=True, silent=True) or {}
+    material = (data.get("material") or "").strip()
+    force = bool(data.get("force"))
+    existing = None if force else _locate_bxsf(material, (data.get("bxsf_path") or "").strip())
+    if existing:
+        return jsonify({
+            "ok": True,
+            "already": True,
+            "bxsf_path": _repo_rel_path(existing),
+            "source": "existing",
+            "message": "Fichier .bxsf déjà présent.",
+        })
+    rebuilt = _ensure_bxsf_from_xml(material)
+    status = 200 if rebuilt.get("ok") else 422
+    return jsonify(rebuilt), status
+
+
 @app.route('/api/viz/fermi-surface', methods=['POST'])
 def api_viz_fermi_surface():
     """
@@ -3011,10 +3133,17 @@ def api_viz_fermi_surface():
     rel_hint = (data.get("bxsf_path") or "").strip()
     target = _locate_bxsf(material, rel_hint)
     if not target:
-        return jsonify({
-            "ok": False,
-            "error": "Fichier .bxsf introuvable. Lance fs.x après SCF + NSCF (grille k régulière).",
-        }), 404
+        rebuilt = _ensure_bxsf_from_xml(material)
+        if rebuilt.get("ok"):
+            target = _locate_bxsf(material, rebuilt.get("bxsf_path") or "")
+        if not target:
+            return jsonify({
+                "ok": False,
+                "error": rebuilt.get("error") or (
+                    "Fichier .bxsf introuvable. Lance fs.x après SCF + NSCF "
+                    "(grille k régulière)."
+                ),
+            }), 404
 
     abs_path = str(target.resolve())
     rel_path = _repo_rel_path(target)
@@ -3098,10 +3227,17 @@ def api_viz_fermi_mesh():
     rel_hint = (data.get("bxsf_path") or "").strip()
     target = _locate_bxsf(material, rel_hint)
     if not target:
-        return jsonify({
-            "ok": False,
-            "error": "Fichier .bxsf introuvable. Lance fs.x après SCF + NSCF (grille k régulière).",
-        }), 404
+        rebuilt = _ensure_bxsf_from_xml(material)
+        if rebuilt.get("ok"):
+            target = _locate_bxsf(material, rebuilt.get("bxsf_path") or "")
+        if not target:
+            return jsonify({
+                "ok": False,
+                "error": rebuilt.get("error") or (
+                    "Fichier .bxsf introuvable. Lance fs.x après SCF + NSCF "
+                    "(grille k régulière), ou NSCF crystal complet pour la reconstruction."
+                ),
+            }), 404
     try:
         raw = target.read_bytes()
     except OSError as exc:
@@ -3122,6 +3258,10 @@ def api_viz_fermi_mesh():
         "ef_eV": mesh.get("ef_eV"),
         "triangles": mesh.get("triangles") or 0,
         "bands": mesh.get("bands") or [],
+        "nx": mesh.get("nx"),
+        "ny": mesh.get("ny"),
+        "nz": mesh.get("nz"),
+        "refined_from": mesh.get("refined_from"),
     })
 
 

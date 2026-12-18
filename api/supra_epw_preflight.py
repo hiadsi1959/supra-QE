@@ -5,7 +5,8 @@
 Leçons Nb (décembre 2026) :
   * epw.x : nproc == npool × nimage  → géré à part (_qe_mpi_extra_args)
   * kmaps n'est plus dans le namelist &inputepw
-  * NSCF EPW : grille k complète nk1×nk2×nk3 (K_POINTS crystal), pas l'IBZ automatic
+  * NSCF EPW : grille k complète nk1×nk2×nk3 (K_POINTS crystal), SANS nosym
+    (EPW ≥5.3 : nosym=.true. corrompt kgmap → malloc après « Symmetries of crystal »)
   * dis_win / dis_froz sont des eV QE **absolus** (pas EF=0) ; trop étroits → abort Wannier90
 """
 from __future__ import annotations
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 _KMAPS_RE = re.compile(r"^[ \t]*kmaps[ \t]*=[ \t]*\S+.*\n?", re.IGNORECASE | re.MULTILINE)
+_ELI_TRUE_RE = re.compile(r"^\s*eliashberg\s*=\s*\.true\.", re.IGNORECASE | re.MULTILINE)
+_EPHWRITE_RE = re.compile(r"^\s*ephwrite\s*=\s*(\.true\.|\.false\.)", re.IGNORECASE | re.MULTILINE)
 _NK_RE = re.compile(r"^\s*nk([123])\s*=\s*(\d+)", re.IGNORECASE | re.MULTILINE)
 _NBNDSUB_RE = re.compile(r"^\s*nbndsub\s*=\s*(\d+)", re.IGNORECASE | re.MULTILINE)
 _WIN_RE = re.compile(
@@ -30,6 +33,96 @@ def strip_kmaps(text: str) -> Tuple[str, bool]:
     """Retire kmaps du namelist (absent d'EPW 6.1)."""
     new, n = _KMAPS_RE.subn("", text)
     return new, n > 0
+
+
+def ensure_ephwrite_for_eliashberg(text: str) -> Tuple[str, bool]:
+    """eliashberg=.true. exige ephwrite=.true. (dossier prefix.ephmat/ + freq)."""
+    if not _ELI_TRUE_RE.search(text):
+        return text, False
+    m = _EPHWRITE_RE.search(text)
+    if m:
+        if m.group(1).lower() == ".true.":
+            return text, False
+        return _EPHWRITE_RE.sub("    ephwrite       = .true.", text, count=1), True
+    new, n = _ELI_TRUE_RE.subn(
+        "    eliashberg     = .true.\n    ephwrite       = .true.",
+        text,
+        count=1,
+    )
+    return new, n > 0
+
+
+def host_mem_gb() -> Optional[float]:
+    try:
+        txt = Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r"MemTotal:\s+(\d+)\s+kB", txt, re.I)
+    return (int(m.group(1)) / 1024.0 / 1024.0) if m else None
+
+
+def max_epw_fine_grid(mem_gb: Optional[float]) -> int:
+    """nkf/nqf max pour ne pas malloc après kgmap (poste 11 Go ≠ cluster 64 Go)."""
+    if mem_gb is None:
+        return 40
+    if mem_gb < 16:
+        return 12
+    if mem_gb < 20:
+        return 16
+    if mem_gb < 32:
+        return 20
+    if mem_gb < 48:
+        return 32
+    return 40
+
+
+def _replace_fine_triplet(text: str, key: str, n: int) -> str:
+    line = f"    {key}1 = {n}, {key}2 = {n}, {key}3 = {n}"
+    pat_line = re.compile(
+        rf"^[ \t]*{key}1\s*=\s*\d+\s*,\s*{key}2\s*=\s*\d+\s*,\s*{key}3\s*=\s*\d+[ \t]*$",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if pat_line.search(text):
+        return pat_line.sub(line, text, count=1)
+    out = text
+    for i in (1, 2, 3):
+        pat = re.compile(
+            rf"^[ \t]*{key}{i}\s*=\s*\d+.*$",
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if pat.search(out):
+            out = pat.sub(f"    {key}{i} = {n}", out, count=1)
+    return out
+
+
+def clamp_epw_fine_grid(
+    text: str,
+    mem_gb: Optional[float] = None,
+) -> Tuple[str, Optional[int], Optional[int]]:
+    """Ramène nkf/nqf au plafond machine. Retourne (texte, n_avant, n_après)."""
+    cap = max_epw_fine_grid(mem_gb if mem_gb is not None else host_mem_gb())
+    found: List[int] = []
+    for key in ("nkf", "nqf"):
+        m = re.search(
+            rf"{key}1\s*=\s*(\d+)\s*,\s*{key}2\s*=\s*(\d+)\s*,\s*{key}3\s*=\s*(\d+)",
+            text,
+            re.IGNORECASE,
+        )
+        if m:
+            found.extend(int(m.group(i)) for i in (1, 2, 3))
+        else:
+            for i in (1, 2, 3):
+                mm = re.search(rf"^\s*{key}{i}\s*=\s*(\d+)", text, re.I | re.M)
+                if mm:
+                    found.append(int(mm.group(1)))
+    if not found:
+        return text, None, cap
+    current = max(found)
+    if current <= cap:
+        return text, current, current
+    text = _replace_fine_triplet(text, "nkf", cap)
+    text = _replace_fine_triplet(text, "nqf", cap)
+    return text, current, cap
 
 
 def parse_nk_mesh(epw_text: str) -> Optional[Tuple[int, int, int]]:
@@ -120,6 +213,7 @@ def windows_valid(
     eigs: Sequence[Sequence[float]],
     nbndsub: int,
     win: Dict[str, Optional[float]],
+    ef: Optional[float] = None,
 ) -> bool:
     wmin, wmax = win.get("dis_win_min"), win.get("dis_win_max")
     fmin, fmax = win.get("dis_froz_min"), win.get("dis_froz_max")
@@ -128,6 +222,8 @@ def windows_valid(
     if not (wmin < wmax and fmin < fmax):
         return False
     if fmin < wmin - 1e-6 or fmax > wmax + 1e-6:
+        return False
+    if ef is not None and not (fmin < ef < fmax and wmin < ef < wmax):
         return False
     outer = [_count_in_window(row, wmin, wmax) for row in eigs]
     frozen = [_count_in_window(row, fmin, fmax) for row in eigs]
@@ -186,11 +282,13 @@ def suggest_wannier_windows(
         else:
             break
     if not frozen_ok(fmin, fmax):
-        # dernier recours : petite fenêtre autour de EF dans outer
+        # dernier recours : autour de EF (jamais wmin→wmin+8, souvent sous EF)
         fmin = max(wmin, ef - 4.0)
         fmax = min(wmax, ef + 4.0)
+        if fmin >= fmax:
+            fmin, fmax = max(wmin, ef - 2.0), min(wmax, ef + 2.0)
         if not frozen_ok(fmin, fmax):
-            fmin, fmax = wmin, min(wmax, wmin + 8.0)
+            fmin, fmax = max(wmin, ef - 2.0), min(wmax, ef + 2.0)
     return {
         "dis_win_min": round(wmin, 4),
         "dis_win_max": round(wmax, 4),
@@ -241,14 +339,17 @@ def _parse_automatic_k(text: str) -> Optional[Tuple[int, int, int]]:
 
 
 def ensure_nscf_crystal_mesh(text: str, mesh: Tuple[int, int, int]) -> Tuple[str, bool]:
-    """Remplace K_POINTS automatic par la grille crystal complète + nosym."""
+    """Grille crystal complète ; retire nosym (interdit EPW ≥5.3, malloc kgmap)."""
     changed = False
-    if not re.search(r"^\s*nosym\s*=", text, re.IGNORECASE | re.MULTILINE):
-        sys_m = re.search(r"&SYSTEM\b[\s\S]*?^/", text, re.IGNORECASE | re.MULTILINE)
-        if sys_m:
-            insert_at = sys_m.end() - 1
-            text = text[:insert_at] + "    nosym = .true.\n" + text[insert_at:]
-            changed = True
+    new, n = re.subn(
+        r"^[ \t]*nosym[ \t]*=[ \t]*\.true\.[ \t]*\n?",
+        "",
+        text,
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    if n:
+        text = new
+        changed = True
     auto = _parse_automatic_k(text)
     if auto or re.search(r"K_POINTS\s+automatic", text, re.IGNORECASE):
         n1, n2, n3 = mesh
@@ -472,7 +573,7 @@ def prepare_nscf_launch(input_path: Path) -> List[str]:
         ntot = mesh[0] * mesh[1] * mesh[2]
         notes.append(
             f"NSCF EPW : grille K_POINTS crystal {mesh[0]}×{mesh[1]}×{mesh[2]} "
-            f"({ntot} points) + nosym — pas l'IBZ automatic."
+            f"({ntot} points), sans nosym (EPW ≥5.3)."
         )
     return notes
 
@@ -524,7 +625,7 @@ def prepare_epw_launch(
     if eigs and ef is not None:
         nbndsub = parse_nbndsub(text)
         current = parse_windows(text)
-        if windows_valid(eigs, nbndsub, current):
+        if windows_valid(eigs, nbndsub, current, ef=ef):
             notes.append("Fenêtres Wannier déjà cohérentes avec le NSCF.")
         else:
             win = suggest_wannier_windows(eigs, ef, nbndsub)
@@ -534,6 +635,21 @@ def prepare_epw_launch(
                 f"outer {win['dis_win_min']:.2f}→{win['dis_win_max']:.2f}, "
                 f"frozen {win['dis_froz_min']:.2f}→{win['dis_froz_max']:.2f}."
             )
+
+    text, n_old, n_new = clamp_epw_fine_grid(text)
+    if n_old is not None and n_new is not None and n_old > n_new:
+        notes.append(
+            f"Grille fine EPW ramenée de {n_old}³ à {n_new}³ "
+            "(RAM de ce PC : 40³ provoque malloc après kgmap). "
+            "Ce n'est pas une grille de publication — densifier après JOB DONE."
+        )
+
+    text, ephw = ensure_ephwrite_for_eliashberg(text)
+    if ephw:
+        notes.append(
+            "ephwrite=.true. (Éliashberg lit prefix.ephmat/freq — "
+            "sans ça write_freq abort)."
+        )
 
     input_path.write_text(text, encoding="utf-8")
     return None, notes

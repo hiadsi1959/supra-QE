@@ -1,10 +1,15 @@
 # 🧊 Supra-QE — Propriétés Supraconductrices
 
-**Version 1.5.10** · **LMESM / USTO-MB · S. Hiadsi** — module autonome pour calculer la
+**Version 1.5.11** · **LMESM / USTO-MB · S. Hiadsi** — module autonome pour calculer la
 température critique supraconductrice (Tᶜ) avec Quantum ESPRESSO (couplage électron–phonon).
 
 Interface web + API Flask : génération d’inputs, lancement pas à pas, vérification
 de la chaîne, exploration des résultats (deux voies).
+
+**v1.5.11 — pression et résultats :** carte **Conditions** (EOS de Murnaghan : B₀, B′₀
+fixes à P = 0, B(P) = B₀ + B′₀·P) ; runs isolés `<mat>_P10GPa` ; T_max EPW = Δ(T)
+et T réseau = SSCHA. Journal et surface de Fermi 3D pour le matériau étudié.
+Exemples smoke **Al** (P = 0, deux voies) et **Al_P10GPa**.
 
 **v1.5.10 — chaîne EPW et maille :** WF2 = **scf → ph → regrouper save/ → nscf (crystal + nosym) → epw**.
 Contrôles avant job : maille `ibrav=3` BCC primitive **1 atome**, pas de `kmaps` (EPW 6.1),

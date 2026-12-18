@@ -1,0 +1,14 @@
+! Phonons (préparation EPW) pour Al
+! Pression : 0 (maille d'équilibre)
+&INPUTPH
+    prefix       = 'Al'
+    outdir       = '/home/hiadsi/supra-QE/outputs/Al/epw/'
+    fildyn       = 'Al.dyn'
+    fildvscf     = 'Al.dvscf'
+    tr2_ph       = 1.0d-12
+    ldisp        = .true.
+    nq1          = 4
+    nq2          = 4
+    nq3          = 4
+    epsil        = .false.
+/

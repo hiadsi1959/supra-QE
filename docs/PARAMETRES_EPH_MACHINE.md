@@ -16,7 +16,8 @@ Le bandeau résume WF1 (classique) vs WF2 (EPW) et le profil : **smoke**, **stan
 
 | Profil | Conditions typiques | q | k NSCF classique | k NSCF EPW | nkf ≈ |
 |--------|---------------------|---|------------------|------------|-------|
-| smoke | &lt; 20 Go RAM ou nat ≥ 6 | 2³ | 12³ | 6³ | 20³ |
+| smoke | &lt; 16 Go RAM | 2³ | 12³ | 6³ | 12³ |
+| smoke | 16–20 Go ou nat ≥ 6 | 2³ | 12³ | 6³ | 16³ |
 | standard | 32–48 Go, petites mailles | 4³ | 20³ | 8³ | 32³ |
 | production | 64 Go+, nat modeste | 4³ | 24³ | 8³ | 40³ |
 

@@ -1,0 +1,7 @@
+! Supra-QE — NE PAS utiliser pour la voie classique matdyn+la2F.
+! alpha2f.x (QE 7) lit lambda*.dat (ph.x tétraèdres) via phq_readin
+! puis &INPUTA2F. α²F / λ / ω_log de WF1 : matdyn.x + onglet Résultats.
+! Fichier conservé uniquement comme aide-mémoire (étape non lancée).
+&INPUTA2F
+    nfreq = 500
+/

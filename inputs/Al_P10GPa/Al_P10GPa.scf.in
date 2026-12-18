@@ -1,0 +1,37 @@
+! Pression cible 10 GPa → press = 100.0 kbar (QE)
+! Maille scalée Murnaghan (B = 76 GPa, B' = 4, a/a0 = 0.96538)
+! celldm(1) : 7.65200 → 7.38705 Bohr
+&CONTROL
+    calculation = 'scf'
+    prefix      = 'Al'
+    outdir      = '/home/hiadsi/supra-QE/outputs/Al_P10GPa/epw/'
+    pseudo_dir  = '/home/hiadsi/supra-QE/pseudos/'
+    tprnfor     = .true.
+    tstress     = .true.
+    verbosity   = 'high'
+/
+&SYSTEM
+    ibrav = 2
+    celldm(1) = 7.38705379
+    nat   = 1
+    ntyp  = 1
+    ecutwfc = 40.00
+    ecutrho = 160.00
+    occupations = 'smearing'
+    smearing    = 'mv'
+    degauss     = 0.020000
+    nbnd = 12
+/
+&ELECTRONS
+    conv_thr     = 1.0d-10
+    mixing_beta  = 0.7d0
+    diagonalization = 'david'
+/
+ATOMIC_SPECIES
+  Al     26.9815  Al_oncv.UPF
+
+ATOMIC_POSITIONS crystal
+  Al    0.0000000000   0.0000000000   0.0000000000
+
+K_POINTS automatic
+  4 4 4  0 0 0

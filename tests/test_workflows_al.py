@@ -103,13 +103,13 @@ def test_al_fcc_stays_one_atom_ibrav2_in_both_workflows():
         assert "ldisp" in ph.lower() or "nq1" in ph
 
 
-def test_al_classic_nscf_automatic_epw_nscf_crystal_nosym():
+def test_al_classic_nscf_automatic_epw_nscf_crystal_no_nosym():
     data = _node_generer()
     classic_nscf = data["classic"]["nscf"]
     epw_nscf = data["epw"]["nscf"]
     assert "K_POINTS automatic" in classic_nscf
     assert "K_POINTS crystal" in epw_nscf
-    assert "nosym" in epw_nscf.lower()
+    assert "nosym" not in epw_nscf.lower()
     assert "K_POINTS crystal" not in classic_nscf
     n_k = int(epw_nscf.split("K_POINTS crystal", 1)[1].splitlines()[1].strip())
     assert n_k == 4 * 4 * 4

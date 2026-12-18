@@ -1,0 +1,32 @@
+&CONTROL
+    calculation = 'nscf'
+    prefix      = 'Al'
+    outdir      = '/home/hiadsi/supra-QE/outputs/Al/epw/'
+    pseudo_dir  = '/home/hiadsi/supra-QE/pseudos/'
+    verbosity   = 'high'
+/
+&SYSTEM
+    ibrav = 2
+    celldm(1) = 7.65200000
+    nat   = 1
+    ntyp  = 1
+    ecutwfc = 40.00
+    ecutrho = 160.00
+    occupations = 'smearing'
+    smearing    = 'mv'
+    degauss     = 0.020000
+    la2F = .true.
+    nbnd = 24
+/
+&ELECTRONS
+    conv_thr     = 1.0d-10
+    diagonalization = 'cg'
+/
+ATOMIC_SPECIES
+  Al     26.9815  Al_oncv.UPF
+
+ATOMIC_POSITIONS crystal
+  Al    0.0000000000   0.0000000000   0.0000000000
+
+K_POINTS automatic
+  24 24 24  0 0 0

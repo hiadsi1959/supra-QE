@@ -750,6 +750,225 @@ def parse_bxsf(text: str) -> Dict[str, Any]:
     }
 
 
+_HA_TO_EV = 27.211386245988
+_RE_XML_ALAT = re.compile(r'<atomic_structure[^>]*\balat="([^"]+)"', re.I)
+_RE_XML_CELL_A = re.compile(r'<a([123])>\s*([^<]+)</a\1>', re.I)
+_RE_XML_BVEC = re.compile(r'<b([123])>\s*([^<]+)</b\1>', re.I)
+_RE_XML_EF = re.compile(r'<fermi_energy>\s*([-+0-9.eEdD]+)', re.I)
+_RE_XML_KS = re.compile(r'<ks_energies>(.*?)</ks_energies>', re.S | re.I)
+_RE_XML_KPT = re.compile(r'<k_point[^>]*>\s*([^<]+)', re.I)
+_RE_XML_EVALS = re.compile(r'<eigenvalues[^>]*>\s*([^<]+)', re.I)
+
+
+def _xml_floats(blob: str) -> List[float]:
+    out: List[float] = []
+    for tok in blob.replace('D', 'E').replace('d', 'e').split():
+        v = _f(tok)
+        if v is not None:
+            out.append(v)
+    return out
+
+
+def _wrap01(x: float) -> float:
+    y = x - math.floor(x + 1e-10)
+    if y < 0.0:
+        y += 1.0
+    if y >= 1.0 - 1e-10:
+        return 0.0
+    return y
+
+
+def _dot3(a: Sequence[float], b: Sequence[float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross3(a: Sequence[float], b: Sequence[float]) -> Tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _scale3(v: Sequence[float], s: float) -> Tuple[float, float, float]:
+    return (v[0] * s, v[1] * s, v[2] * s)
+
+
+def format_bxsf(ef_eV: float, vectors: Sequence[Sequence[float]],
+                bands: Sequence[Sequence[float]],
+                nx: int, ny: int, nz: int,
+                title: str = 'band_energies') -> str:
+    """Sérialise une grille régulière au format Band-XSF (XCrySDen / fs.x)."""
+    lines = [
+        'BEGIN_INFO',
+        f'  Fermi Energy: {ef_eV:.8f}',
+        'END_INFO',
+        'BEGIN_BLOCK_BANDGRID_3D',
+        f' {title}',
+        ' BEGIN_BANDGRID_3D',
+        f'  {len(bands)}',
+        f'  {nx} {ny} {nz}',
+        '  0.0 0.0 0.0',
+    ]
+    for vec in vectors:
+        lines.append(f'  {vec[0]:.12f} {vec[1]:.12f} {vec[2]:.12f}')
+    for ib, band in enumerate(bands, start=1):
+        lines.append(f'  BAND:  {ib}')
+        row: List[str] = []
+        for val in band:
+            row.append(f'{val:.8f}')
+            if len(row) == 6:
+                lines.append('   ' + ' '.join(row))
+                row = []
+        if row:
+            lines.append('   ' + ' '.join(row))
+    lines += [' END_BANDGRID_3D', 'END_BLOCK_BANDGRID_3D', '']
+    return '\n'.join(lines)
+
+
+def bxsf_from_qe_xml(xml_text: str) -> Dict[str, Any]:
+    """
+    Reconstruit un .bxsf depuis ``data-file-schema.xml``.
+
+    ``fs.x`` n'accepte qu'une grille ``K_POINTS automatic`` non décalée.
+    Le NSCF EPW écrit la même maille en liste ``crystal`` : QE refuse alors
+    ``fill_fs_grid``. Si les k du XML recouvrent une maille uniforme complète
+    (pas seulement l'IBZ), on peut quand même exporter la surface de Fermi.
+    """
+    empty: Dict[str, Any] = {
+        'ok': False, 'text': '', 'error': 'XML sans structure de bandes.',
+        'nk': (0, 0, 0), 'nks': 0, 'nbnd': 0, 'ef_eV': None,
+    }
+    if not xml_text:
+        return empty
+    alat_m = _RE_XML_ALAT.search(xml_text)
+    ef_m = _RE_XML_EF.search(xml_text)
+    if not alat_m or not ef_m:
+        empty['error'] = 'XML : alat ou énergie de Fermi absents.'
+        return empty
+    alat = _f(alat_m.group(1))
+    ef_ha = _f(ef_m.group(1))
+    if alat is None or alat <= 0.0 or ef_ha is None:
+        empty['error'] = 'XML : alat / E_F illisibles.'
+        return empty
+    cell: Dict[str, Tuple[float, float, float]] = {}
+    for m in _RE_XML_CELL_A.finditer(xml_text):
+        nums = _xml_floats(m.group(2))
+        if len(nums) >= 3:
+            cell[m.group(1)] = (nums[0], nums[1], nums[2])
+    if set(cell) != {'1', '2', '3'}:
+        empty['error'] = 'XML : vecteurs de maille incomplets.'
+        return empty
+    bvec: Dict[str, Tuple[float, float, float]] = {}
+    for m in _RE_XML_BVEC.finditer(xml_text):
+        nums = _xml_floats(m.group(2))
+        if len(nums) >= 3:
+            bvec[m.group(1)] = (nums[0], nums[1], nums[2])
+    tpiba = 2.0 * math.pi / alat
+    if set(bvec) == {'1', '2', '3'}:
+        vectors = tuple(_scale3(bvec[i], tpiba) for i in ('1', '2', '3'))
+    else:
+        a1, a2, a3 = cell['1'], cell['2'], cell['3']
+        vol = _dot3(a1, _cross3(a2, a3))
+        if abs(vol) < 1e-18:
+            empty['error'] = 'XML : volume de maille nul.'
+            return empty
+        vectors = (
+            _scale3(_cross3(a2, a3), 2.0 * math.pi / vol),
+            _scale3(_cross3(a3, a1), 2.0 * math.pi / vol),
+            _scale3(_cross3(a1, a2), 2.0 * math.pi / vol),
+        )
+    ks: List[Tuple[Tuple[float, float, float], List[float]]] = []
+    for block in _RE_XML_KS.finditer(xml_text):
+        body = block.group(1)
+        kp_m = _RE_XML_KPT.search(body)
+        ev_m = _RE_XML_EVALS.search(body)
+        if not kp_m or not ev_m:
+            continue
+        kcart = _xml_floats(kp_m.group(1))
+        evals = _xml_floats(ev_m.group(1))
+        if len(kcart) < 3 or not evals:
+            continue
+        cryst = tuple(
+            _wrap01(_dot3(kcart[:3], cell[i]) / alat) for i in ('1', '2', '3')
+        )
+        ks.append((cryst, evals))
+    if not ks:
+        empty['error'] = 'XML : aucune entrée ks_energies.'
+        return empty
+    nbnd = min(len(ev) for _, ev in ks)
+    if nbnd < 1:
+        empty['error'] = 'XML : bandes vides.'
+        return empty
+    axes = [
+        sorted({round(pt[0][ax], 8) for pt in ks})
+        for ax in range(3)
+    ]
+    n1, n2, n3 = (len(a) for a in axes)
+    if n1 * n2 * n3 != len(ks):
+        empty['error'] = (
+            f'Grille k incomplète ({len(ks)} points, maille {n1}×{n2}×{n3}) '
+            '— IBZ : fs.x exige K_POINTS automatic.'
+        )
+        empty['nks'] = len(ks)
+        empty['nk'] = (n1, n2, n3)
+        return empty
+
+    def _ibin(frac: float, n: int) -> int:
+        return int(round(frac * n)) % n
+
+    unique: List[List[Optional[float]]] = [
+        [None] * (n1 * n2 * n3) for _ in range(nbnd)
+    ]
+    for cryst, evals in ks:
+        ix, iy, iz = (_ibin(cryst[0], n1), _ibin(cryst[1], n2), _ibin(cryst[2], n3))
+        u = ix + n1 * (iy + n2 * iz)
+        for ib in range(nbnd):
+            unique[ib][u] = evals[ib] * _HA_TO_EV
+    if any(v is None for band in unique for v in band):
+        empty['error'] = 'Grille k : nœuds manquants après repliement.'
+        empty['nks'] = len(ks)
+        return empty
+    nx, ny, nz = n1 + 1, n2 + 1, n3 + 1
+    bands: List[List[float]] = []
+    for ib in range(nbnd):
+        periodic: List[float] = []
+        for iz in range(nz):
+            for iy in range(ny):
+                for ix in range(nx):
+                    u = (ix % n1) + n1 * ((iy % n2) + n2 * (iz % n3))
+                    periodic.append(float(unique[ib][u]))
+        bands.append(periodic)
+    ef_eV = ef_ha * _HA_TO_EV
+    text = format_bxsf(ef_eV, vectors, bands, nx, ny, nz, title='qe_nscf_xml')
+    return {
+        'ok': True, 'text': text, 'error': None,
+        'nk': (n1, n2, n3), 'nks': len(ks), 'nbnd': nbnd,
+        'ef_eV': ef_eV, 'nx': nx, 'ny': ny, 'nz': nz,
+    }
+
+
+def write_bxsf_from_qe_xml_file(xml_path: Path, dest: Path) -> Dict[str, Any]:
+    """Lit le XML QE et écrit ``dest`` (.bxsf)."""
+    try:
+        xml_text = Path(xml_path).read_text(encoding='utf-8', errors='replace')
+    except OSError as exc:
+        return {'ok': False, 'error': str(exc), 'path': None}
+    info = bxsf_from_qe_xml(xml_text)
+    if not info.get('ok'):
+        return info
+    dest = Path(dest)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(info['text'], encoding='utf-8')
+    except OSError as exc:
+        info['ok'] = False
+        info['error'] = str(exc)
+        return info
+    info['path'] = dest
+    return info
+
+
 def _lerp3(a: Tuple[float, float, float], b: Tuple[float, float, float],
            va: float, vb: float, iso: float) -> Tuple[float, float, float]:
     den = vb - va
@@ -807,12 +1026,82 @@ def _stride_grid(grid: Dict[str, Any], max_side: int = 32) -> Dict[str, Any]:
                 for x in ix:
                     out.append(band[x + nx * (y + ny * z)])
         bands.append(out)
-    return {
+    out = {
         'ef_eV': grid['ef_eV'],
         'nx': len(ix), 'ny': len(iy), 'nz': len(iz),
         'origin': grid['origin'], 'vectors': grid['vectors'],
         'bands': bands,
     }
+    if grid.get('refined_from'):
+        out['refined_from'] = grid['refined_from']
+    return out
+
+
+def _trilin_periodic(band: Sequence[float], nx: int, ny: int, nz: int,
+                     fx: float, fy: float, fz: float) -> float:
+    """Interpolation trilinéaire sur une grille BXSF périodique (dernier = premier)."""
+    def axis(f: float, n: int) -> Tuple[int, int, float]:
+        g = (f % 1.0) * (n - 1)
+        i0 = int(math.floor(g))
+        t = g - i0
+        if i0 >= n - 1:
+            return n - 2, n - 1, 1.0
+        return i0, i0 + 1, t
+
+    ix0, ix1, tx = axis(fx, nx)
+    iy0, iy1, ty = axis(fy, ny)
+    iz0, iz1, tz = axis(fz, nz)
+
+    def at(i: int, j: int, k: int) -> float:
+        return float(band[i + nx * (j + ny * k)])
+
+    c000 = at(ix0, iy0, iz0)
+    c100 = at(ix1, iy0, iz0)
+    c010 = at(ix0, iy1, iz0)
+    c110 = at(ix1, iy1, iz0)
+    c001 = at(ix0, iy0, iz1)
+    c101 = at(ix1, iy0, iz1)
+    c011 = at(ix0, iy1, iz1)
+    c111 = at(ix1, iy1, iz1)
+    c00 = c000 * (1.0 - tx) + c100 * tx
+    c10 = c010 * (1.0 - tx) + c110 * tx
+    c01 = c001 * (1.0 - tx) + c101 * tx
+    c11 = c011 * (1.0 - tx) + c111 * tx
+    c0 = c00 * (1.0 - ty) + c10 * ty
+    c1 = c01 * (1.0 - ty) + c11 * ty
+    return c0 * (1.0 - tz) + c1 * tz
+
+
+def refine_bxsf_grid(grid: Dict[str, Any], target_side: int = 25,
+                     min_side: int = 17) -> Dict[str, Any]:
+    """
+    Affine une grille BXSF grossière par interpolation trilinéaire périodique.
+
+    ``fs.x`` / le XML NSCF 8³ donnent 9 nœuds (repli inclus) : l'isosurface
+    brute est un polyèdre. Interpoler vers ~25³ lisse la surface sans nouveau DFT.
+    Les grilles déjà fines (≥ ``min_side``) restent intactes.
+    """
+    nx, ny, nz = int(grid.get('nx') or 0), int(grid.get('ny') or 0), int(grid.get('nz') or 0)
+    if min(nx, ny, nz) < 2 or max(nx, ny, nz) >= min_side:
+        return grid
+    t = max(5, int(target_side))
+    bands: List[List[float]] = []
+    for band in grid.get('bands') or []:
+        out: List[float] = []
+        for iz in range(t):
+            fz = iz / (t - 1)
+            for iy in range(t):
+                fy = iy / (t - 1)
+                for ix in range(t):
+                    fx = ix / (t - 1)
+                    out.append(_trilin_periodic(band, nx, ny, nz, fx, fy, fz))
+        bands.append(out)
+    refined = dict(grid)
+    refined.update({
+        'nx': t, 'ny': t, 'nz': t, 'bands': bands,
+        'refined_from': (nx, ny, nz),
+    })
+    return refined
 
 
 def fermi_mesh(grid: Dict[str, Any], max_triangles: int = 80000) -> Dict[str, Any]:
@@ -825,8 +1114,10 @@ def fermi_mesh(grid: Dict[str, Any], max_triangles: int = 80000) -> Dict[str, An
     empty = {'ef_eV': grid.get('ef_eV'), 'triangles': 0, 'bands': []}
     if not grid.get('bands'):
         return empty
+    grid = refine_bxsf_grid(grid)
     grid = _stride_grid(grid)
     ef = float(grid['ef_eV'] if grid.get('ef_eV') is not None else 0.0)
+    refined_from = grid.get('refined_from')
     nx, ny, nz = grid['nx'], grid['ny'], grid['nz']
     corners = ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
                (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))
@@ -897,12 +1188,22 @@ def fermi_mesh(grid: Dict[str, Any], max_triangles: int = 80000) -> Dict[str, An
                             emit((p_ac, p_ad, p_bd))
                             emit((p_ac, p_bd, p_bc))
         if positions:
+            e_g = float(band[0]) if band else ef
+            kind = 'hole' if e_g > ef else 'electron'
             out_bands.append({
                 'band': ib,
                 'triangles': len(positions) // 18,
                 'interleaved': positions,
+                'kind': kind,
+                'e_gamma_eV': e_g,
             })
-    return {'ef_eV': ef, 'triangles': total, 'bands': out_bands}
+    return {
+        'ef_eV': ef, 'triangles': total, 'bands': out_bands,
+        'nx': nx, 'ny': ny, 'nz': nz,
+        'refined_from': refined_from,
+        'origin': grid.get('origin'),
+        'vectors': grid.get('vectors'),
+    }
 
 
 def fs_x_input_text(prefix: str, outdir: str = './') -> str:
@@ -1218,9 +1519,11 @@ def parse_epw_output(text: str) -> Dict[str, Any]:
     res: Dict[str, Any] = {
         'lambda': None, 'omega_log_K': None, 'omega_log_meV': None,
         'omega_2_K': None, 'tc_K': None, 'tc_interp_K': None,
+        'tc_mcmillan_K': None, 'tc_allen_dynes_K': None, 'tc_sisso_K': None,
         'gap_meV': None, 'mu_c': None,
         'z_factor': None, 'temp_gap': [], 'is_anisotropic': None,
         'n_temps': 0, 'fsthick_eV': None, 'nbndsub': None,
+        'temps_above_tc': False,
     }
 
     m = re.search(r'Electron-phonon coupling strength\s*=?\s*([0-9.]+)', text, re.I)
@@ -1229,33 +1532,39 @@ def parse_epw_output(text: str) -> Dict[str, Any]:
     if m:
         res['lambda'] = _f(m.group(1))
 
-    m = re.search(r'Logarithmic average phonon frequency\s*=?\s*([0-9.]+)\s*(meV|K|eV)?', text, re.I)
+    m = re.search(
+        r'(?:Logarithmic average phonon frequency|Estimated w_log|omega_log)'
+        r'\s*=?\s*([0-9.]+)\s*(meV|K|eV)?',
+        text, re.I)
     if m:
         val = _f(m.group(1))
-        unit = (m.group(2) or 'meV')
+        raw_unit = (m.group(2) or '').strip()
+        if raw_unit:
+            unit = raw_unit
+        elif val is not None and val >= 30.0:
+            unit = 'K'
+        else:
+            unit = 'meV'
         if val is not None:
-            res['omega_log_meV'] = val if unit.lower() == 'mev' else None
             res['omega_log_K'] = val * unit_factor(unit)
-    else:
-        m = re.search(r'omega_log\s*=?\s*([0-9.]+)\s*(meV|K)?', text, re.I)
-        if m:
-            val = _f(m.group(1))
-            raw_unit = (m.group(2) or '').strip()
-            # Sans unité : EPW imprime souvent Kelvin (ex. 220.5) ; meV typique ≪ 50
-            if raw_unit:
-                unit = raw_unit
-            elif val is not None and val >= 30.0:
-                unit = 'K'
-            else:
-                unit = 'meV'
-            if val is not None:
-                res['omega_log_K'] = val * unit_factor(unit)
-                if unit.lower() == 'mev':
-                    res['omega_log_meV'] = val
+            if unit.lower() == 'mev':
+                res['omega_log_meV'] = val
 
-    m = re.search(r'Estimated Allen-Dynes Tc\s*=?\s*([0-9.]+)\s*K', text, re.I)
+    m = re.search(
+        r'Estimated Tc using Allen-Dynes modified McMillan expression\s*=\s*([0-9.]+)\s*K',
+        text, re.I)
+    if not m:
+        m = re.search(r'Estimated Allen-Dynes Tc\s*=?\s*([0-9.]+)\s*K', text, re.I)
     if m:
-        res['tc_K'] = _f(m.group(1))
+        res['tc_allen_dynes_K'] = _f(m.group(1))
+    m = re.search(r'Estimated Tc using McMillan expression\s*=\s*([0-9.]+)\s*K', text, re.I)
+    if m:
+        res['tc_mcmillan_K'] = _f(m.group(1))
+    m = re.search(r'Estimated Tc using SISSO[^=]*=\s*([0-9.]+)\s*K', text, re.I)
+    if m:
+        res['tc_sisso_K'] = _f(m.group(1))
+    if re.search(r'tempsmin\s*=\s*[0-9.]+\s*K is larger than McMillan Tc', text, re.I):
+        res['temps_above_tc'] = True
 
     m = re.search(r'muc\s*=\s*([0-9.]+)', text, re.I) or re.search(r'mu_?c\s*=\s*([0-9.]+)', text, re.I)
     if m:
@@ -1303,9 +1612,22 @@ def parse_epw_output(text: str) -> Dict[str, Any]:
             open_gap = [t for t, g in pairs if g > 1e-3]
             res['tc_K'] = max(open_gap) if open_gap else None
     if res['tc_K'] is None:
-        m = re.search(r'\bTc\s*=\s*([0-9.]+)\s*K', text, re.I)
-        if m:
+        res['tc_K'] = res.get('tc_allen_dynes_K') or res.get('tc_mcmillan_K')
+    if res['tc_K'] is None:
+        for m in re.finditer(r'\bTc\s*=\s*([0-9.]+)\s*K', text, re.I):
+            line_start = text.rfind('\n', 0, m.start()) + 1
+            line_end = text.find('\n', m.end())
+            line = text[line_start: line_end if line_end >= 0 else None]
+            if re.search(r'McMillan|WARNING|tempsmin', line, re.I):
+                continue
             res['tc_K'] = _f(m.group(1))
+            break
+    if res.get('gap_meV') is None:
+        m = re.search(
+            r'Estimated BCS superconducting gap[^=]*=\s*([0-9.]+)\s*meV',
+            text, re.I)
+        if m:
+            res['gap_meV'] = _f(m.group(1))
 
     m = re.search(r'Z\s*\(\s*0\s*\)\s*=?\s*([0-9.]+)', text, re.I)
     if m:
@@ -1594,6 +1916,10 @@ def _text_job_flags(text: str) -> Tuple[bool, bool]:
     """(job_done, has_error) sur une queue de sortie QE."""
     tail = text[-8000:] if len(text) > 8000 else text
     done = bool(re.search(r'JOB DONE', tail, re.I))
+    # EPW 6.1 n'écrit pas toujours « JOB DONE » : horloge Totale + citations.
+    if not done and re.search(r'Total program execution', tail) and re.search(
+            r'\bEPW\s*:', tail):
+        done = True
     err = bool(re.search(
         r'%%%%%%%%%%%%|Error in routine|stopping \.\.\.|MPI_Abort|SIGSEGV',
         tail, re.I))
@@ -1832,7 +2158,21 @@ def explore_route(material: str, workflow: str, inputs_dir: Path, outputs_dir: P
             put('omega_2_K', ep.get('omega_2_K'), p)
             put('tc_reported_K', ep.get('tc_K'), p)
             put('tc_interp_K', ep.get('tc_interp_K'), p)
+            put('tc_mcmillan_epw_K', ep.get('tc_mcmillan_K'), p)
+            put('tc_allen_dynes_epw_K', ep.get('tc_allen_dynes_K'), p)
             put('gap_meV', ep.get('gap_meV'), p)
+            if ep.get('temps_above_tc'):
+                notes.append(
+                    "EPW : la température demandée (temps) est au-dessus de Tᶜ McMillan — "
+                    "Δ(T) Éliashberg n'a pas convergé (gap fermé). "
+                    "Tᶜ Allen–Dynes / McMillan restent les estimates de ce run."
+                )
+            if (ep.get('lambda') or 0) > 2.0:
+                notes.append(
+                    "λ EPW ≫ 1 : la formule de McMillan n'est pas applicable ; "
+                    "Allen–Dynes est l'estimate retenu. Une grille fine / des phonons "
+                    "à pleine symétrie peuvent baisser λ (Nb expérimental ~1.0–1.2)."
+                )
             put('mu_star_reported', ep.get('mu_c'), p)
             put('z_factor', ep.get('z_factor'), p)
             put('fsthick_eV', ep.get('fsthick_eV'), p)

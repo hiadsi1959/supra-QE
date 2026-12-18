@@ -1,4 +1,5 @@
 ! Phonons (préparation EPW) pour Nb
+! Pression : 0 (maille d'équilibre)
 &INPUTPH
     prefix       = 'Nb'
     outdir       = '/home/hiadsi/supra-QE/outputs/Nb/'

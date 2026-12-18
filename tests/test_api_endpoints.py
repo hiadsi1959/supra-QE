@@ -249,7 +249,7 @@ def test_parse_lambda_accepts_cm_caret_minus_one():
 def test_epw_mpi_extra_args_sets_npool():
     """EPW 6.1 exige nproc = npool × nimage : mpirun -np N → -npool N."""
     assert supra_api._qe_mpi_extra_args('epw.x', 2) == ['-npool', '2']
-    assert supra_api._qe_mpi_extra_args('epw.x', 1) == []
+    assert supra_api._qe_mpi_extra_args('epw.x', 1) == ['-npool', '1']
     assert supra_api._qe_mpi_extra_args('ph.x', 4) == []
     assert supra_api._qe_mpi_extra_args('pw.x', 4) == []
 
@@ -1222,6 +1222,14 @@ def test_qe_wrap_cmd_uses_stbuf_when_available(monkeypatch):
     assert wrapped[-1] == "/bin/ph.x"
 
 
+def test_qe_wrap_cmd_unlimited_stack_for_epw(monkeypatch):
+    monkeypatch.setattr(supra_api.shutil, "which", lambda name: None)
+    wrapped = supra_api._wrap_qe_cmd(["/bin/epw.x"], unlimited_stack=True)
+    assert wrapped[0] == "bash"
+    assert "ulimit -s unlimited" in wrapped[2]
+    assert wrapped[-1] == "/bin/epw.x"
+
+
 def test_process_snapshot_own_pid():
     snap = supra_api._process_snapshot(os.getpid())
     assert snap.get("state") in ("R", "S", "D", "I")
@@ -1356,6 +1364,29 @@ def test_epw_pp_ok_when_dyn_dvscf_and_save_filled(
     assert body["save_dyn"] == 2
     assert body["save_dvscf"] == 2
     assert (out / "save" / "Nb.dyn_q1").is_file()
+    assert (out / "save" / "Nb.dvscf_q2").is_file()
+
+
+def test_epw_pp_accepts_prefix_dot_fildvscf_name(client, _isolated_paths, monkeypatch):
+    """fildvscf='Nb.dvscf' → ph.x écrit _ph0/Nb.Nb.dvscf1, pas Nb.dvscf1."""
+    out = _epw_pp_tree(_isolated_paths)
+    (out / "matdyn0").write_text("2\n2\n 0 0 0\n 0 0 0.5\n", encoding="utf-8")
+    (out / "matdyn1").write_text("Dynamical matrix file\n", encoding="utf-8")
+    (out / "matdyn2").write_text("Dynamical matrix file\n", encoding="utf-8")
+    (out / "_ph0" / "Nb.Nb.dvscf1").write_bytes(b"\0\0")
+    q2 = out / "_ph0" / "Nb.q_2"
+    q2.mkdir(parents=True, exist_ok=True)
+    (q2 / "Nb.Nb.dvscf1").write_bytes(b"\0\0")
+    monkeypatch.setattr(
+        supra_api.subprocess, "run",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("no pp.py")),
+    )
+    resp = _post(client, "/api/run/epw_pp", {"workdir": "outputs/Nb", "prefix": "Nb"})
+    assert resp.status_code == 200, resp.get_json()
+    body = resp.get_json()
+    assert body["save_dyn"] == 2
+    assert body["save_dvscf"] == 2
+    assert (out / "save" / "Nb.dvscf_q1").is_file()
     assert (out / "save" / "Nb.dvscf_q2").is_file()
 
 

@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Supra-QE v1.5.4 — Tc phonon (classique · EPW)</title>
+    <title>Supra-QE v1.5.11 — Tc phonon (classique · EPW)</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%8A%3C/text%3E%3C/svg%3E">
-    <meta name="supra-ui-version" content="v1.5.4-pp">
+    <meta name="supra-ui-version" content="v1.5.11">
     <script>
     (function () {
         try {
@@ -1213,6 +1213,24 @@
         .alert-warning { background: var(--warning-bg); border-color: var(--warning); color: var(--alert-warning-fg); }
         .alert-error   { background: var(--error-bg);   border-color: var(--error);   color: var(--alert-error-fg); }
 
+        .cond-preview {
+            font-family: 'JetBrains Mono', ui-monospace, monospace;
+            font-size: 0.86em;
+            background: var(--code-bg);
+            border-radius: 8px;
+            padding: 10px 12px;
+            margin: 8px 0 0;
+            line-height: 1.55;
+        }
+        .chk-inline {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 0.92em;
+            margin-top: 10px;
+        }
+        .chk-inline input { margin-top: 3px; }
+
         /* ───── Boutons ──────────────────────────────────────────────────── */
         .btn {
             padding: 9px 16px;
@@ -2261,9 +2279,13 @@
             color: #fff; font-weight: 700;
         }
         .res-fermi-3d { margin: 0 0 14px; }
+        .res-fermi-toolbar {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+            margin: 0 0 8px; font-size: 0.86em; font-weight: 600;
+        }
         .res-fermi-3d-canvas {
-            width: 100%; height: 380px; display: block;
-            background: #11151d;
+            width: 100%; height: 480px; display: block;
+            background: #0b0f16;
             border: 1px solid rgba(99, 102, 241, 0.35);
             border-radius: 10px;
             cursor: grab;
@@ -2271,6 +2293,27 @@
         }
         .res-fermi-3d-canvas:active { cursor: grabbing; }
         .res-fermi-3d-hint { margin: 6px 0 0; font-size: 0.85em; }
+        .res-fermi-legend {
+            display: flex; flex-wrap: wrap; gap: 10px 16px;
+            margin: 10px 0 0; font-size: 0.86em;
+        }
+        .res-fermi-swatch { display: inline-flex; align-items: center; gap: 6px; }
+        .res-fermi-swatch i {
+            width: 12px; height: 12px; border-radius: 3px;
+            display: inline-block; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.25);
+        }
+        .res-lecture {
+            margin: 0 0 18px;
+            padding: 14px 16px;
+            border-radius: 10px;
+            border: 1px solid rgba(99, 102, 241, 0.28);
+            background: rgba(79, 70, 229, 0.07);
+        }
+        html[data-theme="dark"] .res-lecture { background: rgba(129, 140, 248, 0.10); }
+        .res-lecture h5 { margin: 0 0 8px; }
+        .res-lecture-verdict { margin: 0 0 12px; font-size: 1.02em; line-height: 1.55; }
+        .res-lecture-cmp { margin-bottom: 8px; }
+        .res-fermi-physics ul { line-height: 1.5; }
         .res-mu-field { display: flex; flex-direction: column; gap: 4px; }
         .res-mu-field label { font-size: 0.82em; font-weight: 600; color: #3730a3; }
         .res-mu-field input {
@@ -2310,11 +2353,6 @@
         .res-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
         .res-module { display: none; }
         .res-module.active { display: block; animation: fadeIn 0.2s ease; }
-        #zoneWfResultats.res-journal-open .res-module { display: block; margin-bottom: 28px; }
-        #zoneWfResultats.res-journal-open .res-module + .res-module {
-            border-top: 1px solid var(--border, #e2e8f0);
-            padding-top: 22px;
-        }
         .res-journal-head {
             margin: 0 0 16px;
             padding: 16px 18px;
@@ -3665,7 +3703,7 @@
                 <div class="sh-header-title-frame">
                     <h1>Supra-QE — Propriétés supraconductrices</h1>
                     <div class="sh-header-badges" role="status" aria-label="Version et modes magnétiques">
-                        <span class="sh-app-version" title="Version applicative Supra-QE">v1.5.4</span>
+                        <span class="sh-app-version" title="Version applicative Supra-QE">v1.5.11</span>
                         <span class="sh-app-magnetism" title="Non magnétique, spin collinéaire, non collinéaire, SOC">magnétique &amp; non magnétique</span>
                     </div>
                     <p>Température critique T<sub>c</sub> — deux voies : <strong>WF1 Classique</strong> et <strong>WF2 EPW</strong>.</p>
@@ -3921,6 +3959,21 @@
                                         <p class="pipe-note">Après ph.x : <code>pp.py</code> → <code>save/</code>. Non magnétique : T<sub>c</sub>, Δ(T). Collinéaire v1.4 : <code>epw.in</code> LSDA (α²F, pas T<sub>c</sub> Éliashberg en 6.1).</p>
                                     </div>
                                 </div>
+                            </div>
+                        </li>
+                        <li>
+                            <div>
+                                <span class="g-title">Pression et température</span>
+                                <span class="g-body">
+                                    Carte <strong>Conditions</strong> (Calculs) : une pression P (GPa)
+                                    scale <code>celldm(1)</code> (Murnaghan, B et B′ du matériau) et pose
+                                    <code>press = 10×P</code> kbar dans le vc-relax. Clique
+                                    <strong>Préparer le run sous pression</strong> pour créer
+                                    <code>inputs/&lt;mat&gt;_P10GPa/</code> — le dossier P = 0 n’est pas
+                                    écrasé. Prefix QE reste le symbole chimique.
+                                    <code>T_max</code> EPW = Δ(T) (mettre ≲ T<sup>c</sup>) ;
+                                    T de réseau = SSCHA. Phonons DFPT = T = 0 K.
+                                </span>
                             </div>
                         </li>
                         <li>
@@ -4329,6 +4382,7 @@
 
                     <!-- Sous-onglets navigation (Classique) -->
                     <div class="wf-param-tabs" id="wfParamTabsClassic" data-wf-visible="classic" style="display:none;">
+                        <button type="button" class="wf-param-tab" data-section="conditions"><span class="tab-num">0</span><span class="tab-lab">P / T</span><span class="tab-prog">maille</span></button>
                         <button type="button" class="wf-param-tab active" data-section="scf"><span class="tab-num">1</span><span class="tab-lab">SCF</span><span class="tab-prog">pw.x</span></button>
                         <button type="button" class="wf-param-tab" data-section="nscf"><span class="tab-num">2</span><span class="tab-lab">NSCF</span><span class="tab-prog">pw.x dense</span></button>
                         <button type="button" class="wf-param-tab" data-section="phonon"><span class="tab-num">3</span><span class="tab-lab">ph.x</span><span class="tab-prog">DFPT + e-p</span></button>
@@ -4336,6 +4390,7 @@
                     </div>
                     <!-- Sous-onglets navigation (Option B) -->
                     <div class="wf-param-tabs" id="wfParamTabsEpw" data-wf-visible="epw" style="display:none;">
+                        <button type="button" class="wf-param-tab epw" data-section="conditions"><span class="tab-num">0</span><span class="tab-lab">P / T</span><span class="tab-prog">maille</span></button>
                         <button type="button" class="wf-param-tab epw active" data-section="scf"><span class="tab-num">1</span><span class="tab-lab">SCF</span><span class="tab-prog">pw.x</span></button>
                         <button type="button" class="wf-param-tab epw" data-section="phonon"><span class="tab-num">2</span><span class="tab-lab">ph.x</span><span class="tab-prog">dvscf + dyn</span></button>
                         <button type="button" class="wf-param-tab epw" data-section="nscf"><span class="tab-num">3</span><span class="tab-lab">NSCF</span><span class="tab-prog">pw.x coarse</span></button>
@@ -4343,6 +4398,7 @@
                     </div>
                     <!-- Sous-onglets navigation (Option C — WF3) -->
                     <div class="wf-param-tabs" id="wfParamTabsSscha" data-wf-visible="sscha" style="display:none;">
+                        <button type="button" class="wf-param-tab sscha" data-section="conditions"><span class="tab-num">0</span><span class="tab-lab">P / T</span><span class="tab-prog">maille</span></button>
                         <button type="button" class="wf-param-tab sscha active" data-section="sscha_config"><span class="tab-num">1</span><span class="tab-lab">configs</span><span class="tab-prog">générateur</span></button>
                         <button type="button" class="wf-param-tab sscha" data-section="sscha_pw"><span class="tab-num">2</span><span class="tab-lab">forces</span><span class="tab-prog">pw.x</span></button>
                         <button type="button" class="wf-param-tab sscha" data-section="sscha_module"><span class="tab-num">3</span><span class="tab-lab">SSCHA</span><span class="tab-prog">module</span></button>
@@ -4350,6 +4406,61 @@
 
                     <div id="zoneParamsBranche">
                     <h3 class="params-branch-title">Paramètres selon le workflow (WF1 classique · WF2 EPW).</h3>
+
+            <!-- 0 — Conditions P & T (avant SCF, ne touche pas le run P=0) -->
+            <div class="card collapsible" data-open="true" data-section="conditions">
+                <div class="collapsible-header">
+                    <div class="h-left"><span class="step-num" style="background:var(--accent);">0</span>
+                        <h2>Conditions — pression et température</h2></div>
+                    <div class="h-right"><span class="arrow">▾</span></div>
+                </div>
+                <div class="collapsible-body">
+                    <div class="alert alert-info" style="margin-bottom:14px;">
+                        La <strong>pression</strong> contracte la maille (Murnaghan) puis relance
+                        SCF → ph → EPW. QE attend <code>press</code> en <strong>kbar</strong>
+                        (10 kbar = 1 GPa). Un run P&gt;0 va dans un dossier
+                        <code>&lt;mat&gt;_P10GPa</code> : le calcul à P = 0 n’est pas écrasé.
+                        <strong>B₀ et B′₀ restent ceux de P = 0</strong> (paramètres de l’EOS) :
+                        le cristal se rigidifie via B(P) = B₀ + B′₀·P, affiché dans l’aperçu.
+                        Pour une maille DFT sans EOS : vc-relax à cette <code>press</code>.
+                        La <strong>température EPW</strong> (<code>temps</code>) est celle du gap Δ(T),
+                        pas celle du réseau. Phonons à T de réseau : voie SSCHA.
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Pression (GPa)</label>
+                            <input type="number" id="fld_press_gpa" value="0" min="0" step="1">
+                        </div>
+                        <div class="form-group">
+                            <label>B₀ à P=0 (GPa)</label>
+                            <input type="number" id="fld_bulk_GPa" value="170" min="10" step="1"
+                                   title="Module de compressibilité à l'équilibre. Ne change pas avec P : B(P)=B₀+B′₀·P">
+                        </div>
+                        <div class="form-group">
+                            <label>B′₀ = dB/dP</label>
+                            <input type="number" id="fld_bulk_bp" value="4" min="1" max="10" step="0.1"
+                                   title="Dérivée à P=0, tenue constante (EOS de Murnaghan)">
+                        </div>
+                    </div>
+                    <pre class="cond-preview" id="pressPreview">P = 0 — maille d'équilibre, dossier actuel.</pre>
+                    <label class="chk-inline">
+                        <input type="checkbox" id="fld_press_isolate" checked>
+                        <span>Isoler P&gt;0 dans <code>&lt;mat&gt;_PxxGPa</code> (recommandé : le Nb à P = 0 reste intact).</span>
+                    </label>
+                    <div style="margin-top:12px;">
+                        <button type="button" class="btn btn-secondary" id="btnPreparePressure">
+                            Préparer le run sous pression
+                        </button>
+                    </div>
+                    <h4 class="param-subhead" style="margin-top:18px;">Deux températures distinctes</h4>
+                    <p class="muted" style="margin:0 0 8px;">
+                        <code>T_max</code> ci-dessous (carte EPW) et <code>temps</code> dans epw.in
+                        balayent Δ(T) sur l’axe imaginaire. Mets T_max ≲ T<sup>c</sup> estimée
+                        (pour le Nb ~ 8–10 K), sinon le gap se ferme. La température de réseau
+                        n’entre pas dans ph.x (T = 0 K, DFPT).
+                    </p>
+                </div>
+            </div>
 
             <!-- 1 — SCF du workflow (commun aux deux voies) -->
             <div class="card collapsible" data-open="false" data-section="scf" data-wf-visible="harmonic">
@@ -4608,8 +4719,14 @@
                                 <option value="aniso">laniso</option>
                             </select>
                         </div>
-                        <div class="form-group"><label>nstemp</label><input type="number" id="fld_epw_nstemp" value="30" min="2"></div>
-                        <div class="form-group"><label>T_max (K)</label><input type="number" id="fld_epw_tmax" value="30" min="1"></div>
+                        <div class="form-group">
+                            <label>nstemp (points Δ(T))</label>
+                            <input type="number" id="fld_epw_nstemp" value="30" min="2">
+                        </div>
+                        <div class="form-group">
+                            <label>T_max Éliashberg (K) — pas T réseau</label>
+                            <input type="number" id="fld_epw_tmax" value="30" min="1" title="temps dans epw.in : fermeture de Δ(T), pas la température du cristal">
+                        </div>
                         <div class="form-group"><label>wscut (eV)</label><input type="number" id="fld_epw_wscut" value="1.0" step="0.1" min="0.1"></div>
                     </div>
                 </div>
@@ -4671,7 +4788,11 @@
                 <div class="collapsible-body">
                     <p class="muted">Suivi de la minimisation · extraction des fréquences de phonons corrigées et α²F(ω).</p>
                     <div class="form-row">
-                        <div class="form-group"><label>Température (K)</label><input type="number" id="fld_sscha_temp" value="300" min="1"></div>
+                        <div class="form-group">
+                            <label>T réseau (K) — SSCHA</label>
+                            <input type="number" id="fld_sscha_temp" value="300" min="1"
+                                   title="Température du réseau (phonons anharmoniques), distincte de temps Éliashberg">
+                        </div>
                         <div class="form-group"><label>Itérations max</label><input type="number" id="fld_sscha_maxiter" value="100" min="10"></div>
                         <div class="form-group"><label>Seuil convergence (Ry)</label><input type="text" id="fld_sscha_tol" value="1.0d-6"></div>
                         <div class="form-group"><label>μ* (post-traitement Tᶜ)</label><input type="number" id="fld_sscha_mu_star" value="0.10" min="0.05" max="0.30" step="0.01"></div>
@@ -4869,8 +4990,9 @@
                                 </div>
                             </div>
                             <p class="muted" style="margin: 0 0 14px 0;">
-                                Chargée automatiquement dès qu'un matériau est validé. L'affichage reste ici ;
-                                HTML et PDF ouvrent la même fiche dans une fenêtre séparée.
+                                Fiche du <strong>matériau validé uniquement</strong> (grandeurs, lecture, chaîne).
+                                La base littérature des autres composés, les spectres et les fichiers
+                                restent dans les onglets Synthèse / Spectres / Anisotropie / Fichiers.
                             </p>
                             <div id="resJournal"></div>
                         </div>
@@ -4915,10 +5037,10 @@
                         <div class="res-module" data-res-panel="aniso" role="tabpanel">
                             <h4 class="wf-section-title">Anisotropie, Fermi &amp; qualité Wannier</h4>
                             <p class="muted" style="margin: 0 0 14px 0;">
-                                Analyse des états à E<sub>F</sub> (support des paires de Cooper).
-                                Surface 3D : <code>fs.x</code> après NSCF → <code>.bxsf</code> →
-                                <strong>XCrySDen</strong> (boutons ci-dessous ; pas une étape de la chaîne T<sub>c</sub>).
-                                Histogramme E−E<sub>F</sub>, Δ<sub>k</sub>, λ(q,ν), Wannier.
+                                Surface de Fermi 3D (isosurface E = E<sub>F</sub>) : chaque feuillet coloré
+                                est une bande qui coupe E<sub>F</sub> — c’est le lieu des paires de Cooper.
+                                Export <code>.bxsf</code> pour XCrySDen. Histogramme E−E<sub>F</sub>,
+                                Δ<sub>k</sub>, λ(q,ν) et décroissance Wannier en dessous.
                             </p>
                             <div id="resFermiXcrysden"></div>
                             <div id="resPlotFermi"></div>
@@ -5622,14 +5744,14 @@
     </script>
     <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" id="MathJax-script"></script>
     <script src="supra_config.js?v=20261218-pp10"></script>
-    <script src="supra_inputs.js?v=20261218-pp10"></script>
-    <script src="supra_api_client.js?v=20261218-pp10"></script>
+    <script src="supra_inputs.js?v=20261218-pp16"></script>
+    <script src="supra_api_client.js?v=20261218-pp12"></script>
     <script src="supra_plots.js?v=20261218-pp10"></script>
     <script src="supra_timing.js?v=20261218-pp10"></script>
     <script src="supra_state.js?v=20261218-pp10"></script>
-    <script src="supra_fermi3d.js?v=20261218-pp10"></script>
-    <script src="supra_app.js?v=20261218-pp10"></script>
-    <script src="supra_i18n_dict.js?v=20261218-pp10"></script>
+    <script src="supra_fermi3d.js?v=20261218-pp13"></script>
+    <script src="supra_app.js?v=20261218-pp16"></script>
+    <script src="supra_i18n_dict.js?v=20261218-pp16"></script>
     <script src="supra_i18n.js?v=20261218-pp10"></script>
     <script>
     // Filet de sécurité : si les scripts n'ont pas pu s'exécuter, la page semble

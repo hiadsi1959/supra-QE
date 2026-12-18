@@ -36,6 +36,23 @@ NSCF_SNIPPET = """
 """
 
 
+def test_ensure_ephwrite_for_eliashberg():
+    t, ch = EPWPF.ensure_ephwrite_for_eliashberg(
+        "    eliashberg     = .true.\n    liso           = .true.\n"
+    )
+    assert ch
+    assert "ephwrite       = .true." in t
+    t2, ch2 = EPWPF.ensure_ephwrite_for_eliashberg(t)
+    assert not ch2
+    t3, ch3 = EPWPF.ensure_ephwrite_for_eliashberg(
+        "    eliashberg     = .true.\n    ephwrite       = .false.\n"
+    )
+    assert ch3
+    assert "ephwrite       = .true." in t3
+    t4, ch4 = EPWPF.ensure_ephwrite_for_eliashberg("    a2f = .true.\n")
+    assert not ch4
+
+
 def test_strip_kmaps():
     t, changed = EPWPF.strip_kmaps("    elph = .true.\n    kmaps          = .false.\n    epbwrite = .true.\n")
     assert changed
@@ -55,7 +72,7 @@ def test_suggest_windows_cover_ef_and_nbndsub():
     assert ef == pytest.approx(35.0)
     assert len(eigs) == 2
     win = EPWPF.suggest_wannier_windows(eigs, ef, nbndsub=4)
-    assert EPWPF.windows_valid(eigs, 4, win)
+    assert EPWPF.windows_valid(eigs, 4, win, ef=ef)
     assert win["dis_win_min"] < ef < win["dis_win_max"]
     assert win["dis_froz_min"] < ef < win["dis_froz_max"]
 
@@ -68,7 +85,33 @@ def test_bad_tutorial_windows_are_invalid():
         "dis_froz_min": -3.0,
         "dis_froz_max": 8.0,
     }
-    assert not EPWPF.windows_valid(eigs, 4, bad)
+    assert not EPWPF.windows_valid(eigs, 4, bad, ef=ef)
+
+
+def test_frozen_window_below_ef_is_invalid():
+    """Cas Nb 1 atome : frozen -3→4.6 alors que EF=16.6."""
+    _nk, ef, eigs = EPWPF.parse_nscf_bands(NSCF_SNIPPET)
+    below = {
+        "dis_win_min": -3.3877,
+        "dis_win_max": 31.6123,
+        "dis_froz_min": -3.3877,
+        "dis_froz_max": 4.6123,
+    }
+    assert not EPWPF.windows_valid(eigs, 4, below, ef=ef)
+
+
+def test_clamp_fine_grid_caps_40_on_11gb():
+    t = (
+        "    nkf1 = 40, nkf2 = 40, nkf3 = 40\n"
+        "    nqf1 = 40, nqf2 = 40, nqf3 = 40\n"
+    )
+    new, old, cap = EPWPF.clamp_epw_fine_grid(t, mem_gb=11.0)
+    assert old == 40
+    assert cap == 12
+    assert "nkf1 = 12" in new and "nqf1 = 12" in new
+    same, o2, n2 = EPWPF.clamp_epw_fine_grid(new, mem_gb=11.0)
+    assert o2 == n2 == 12
+    assert same == new
 
 
 def test_prepare_epw_launch_strips_kmaps_and_sets_windows(tmp_path):
@@ -159,5 +202,5 @@ def test_prepare_nscf_launch_rewrites_automatic(tmp_path):
     assert notes
     assert "K_POINTS crystal" in text
     assert "K_POINTS automatic" not in text
-    assert "nosym = .true." in text
+    assert "nosym" not in text.lower()
     assert "\n512\n" in text

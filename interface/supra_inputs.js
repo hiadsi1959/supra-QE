@@ -190,6 +190,114 @@
         });
     }
 
+    /** kbar QE = 10 × GPa. */
+    const GPA_TO_KBAR = 10;
+
+    const BULK_MODULUS_GPA = {
+        Nb: 170, Ta: 200, V: 160, Mo: 230, W: 310, Cr: 160,
+        Al: 76, Pb: 46, Sn: 58, In: 41, Cu: 140, Ag: 100, Au: 180,
+        Fe: 170, Ni: 180, Pd: 180, Pt: 230, Ti: 110, Zr: 90,
+        Mg: 45, Zn: 70, Cd: 42, Hg: 25,
+    };
+
+    function chemicalSymbol(material) {
+        const s = String(material || '').replace(/_P[\d.p]+GPa$/i, '').replace(/_T\d+K$/i, '');
+        const m = s.match(/^([A-Z][a-z]?)/);
+        return m ? m[1] : s;
+    }
+
+    function defaultBulkModulusGPa(material) {
+        const sym = chemicalSymbol(material);
+        if (BULK_MODULUS_GPA[sym] != null) return BULK_MODULUS_GPA[sym];
+        const id = String(material || '').replace(/_P[\d.p]+GPa$/i, '');
+        if (/^MgB2$/i.test(id)) return 150;
+        if (/^H3S$/i.test(id)) return 200;
+        return 100;
+    }
+
+    function murnaghanAlatScale(pGPa, B_GPa, Bp) {
+        const P = Number(pGPa) || 0;
+        const B = Number(B_GPa) || 0;
+        const bp = Number(Bp) > 0 ? Number(Bp) : 4;
+        if (P <= 0 || B <= 0) return 1;
+        const vv0 = Math.pow(1 + bp * P / B, -1 / bp);
+        return Math.pow(vv0, 1 / 3);
+    }
+
+    function pressureFolderTag(pGPa) {
+        const P = Number(pGPa) || 0;
+        if (P <= 0) return '';
+        const tag = Math.abs(P - Math.round(P)) < 0.051
+            ? String(Math.round(P))
+            : String(P).replace('.', 'p');
+        return `P${tag}GPa`;
+    }
+
+    /**
+     * Compresse isotropement la maille (Murnaghan) et pose press en kbar pour vc-relax.
+     * celldm(1) et CELL_PARAMETERS (longueurs) sont scalés ; les rapports
+     * celldm(2+), c/a, cosγ restent inchangés.
+     */
+    function applyPressureToParams(p) {
+        const src = p || {};
+        const out = { ...src };
+        if (Array.isArray(src.celldm)) out.celldm = src.celldm.slice();
+        if (Array.isArray(src.cell_parameters)) {
+            out.cell_parameters = src.cell_parameters.map(row => row.slice());
+        }
+        const P = Number(src.pressure_gpa) || 0;
+        const B = Number(src.bulk_modulus_gpa) > 0
+            ? Number(src.bulk_modulus_gpa)
+            : defaultBulkModulusGPa(src.material);
+        const Bp = Number(src.bulk_bp) > 0 ? Number(src.bulk_bp) : 4;
+        out.bulk_modulus_gpa = B;
+        out.bulk_bp = Bp;
+        out.press = P > 0 ? P * GPA_TO_KBAR : (Number(src.press) || 0);
+        out.press_tol = src.press_tol != null ? src.press_tol : 0.5;
+        if (P <= 0) {
+            out.alat_scale = 1;
+            return out;
+        }
+        const scale = murnaghanAlatScale(P, B, Bp);
+        out.alat_scale = scale;
+        out.bulk_at_p_gpa = B + Bp * P;
+        if (Array.isArray(out.celldm) && Number(out.celldm[0]) > 0) {
+            out.celldm[0] = Number(out.celldm[0]) * scale;
+        }
+        if (Number(out.alat) > 0) out.alat = Number(out.alat) * scale;
+        if (Array.isArray(out.cell_parameters)) {
+            out.cell_parameters = out.cell_parameters.map(row =>
+                row.map(x => Number(x) * scale));
+        }
+        return out;
+    }
+
+    function pressureHeaderComment(p) {
+        const P = Number(p.pressure_gpa) || 0;
+        if (P <= 0) return `! Pression : 0 (maille d'équilibre)`;
+        const a0 = Array.isArray(p.celldm_ref) ? p.celldm_ref[0] : null;
+        const a1 = Array.isArray(p.celldm) ? p.celldm[0] : null;
+        const sc = p.alat_scale != null ? Number(p.alat_scale).toFixed(5) : '';
+        const bits = [
+            `! Pression cible ${P} GPa → press = ${(P * GPA_TO_KBAR).toFixed(1)} kbar (QE)`,
+            `! Murnaghan : B0 = ${p.bulk_modulus_gpa} GPa, B'0 = ${p.bulk_bp} (P=0) ; B(P) = ${(Number(p.bulk_at_p_gpa) || (Number(p.bulk_modulus_gpa) + Number(p.bulk_bp) * P)).toFixed(0)} GPa ; a/a0 = ${sc}`,
+        ];
+        if (a0 && a1) {
+            bits.push(`! celldm(1) : ${Number(a0).toFixed(5)} → ${Number(a1).toFixed(5)} Bohr`);
+        }
+        return bits.join('\n');
+    }
+
+    function withPressure(p) {
+        const src = p || {};
+        if (src._pressure_applied) return src;
+        const ref = Array.isArray(src.celldm) ? src.celldm.slice() : null;
+        const out = applyPressureToParams(src);
+        out.celldm_ref = out.celldm_ref || ref;
+        out._pressure_applied = true;
+        return out;
+    }
+
     /** &SYSTEM avec celldm correctement géré */
     function blocSystem(p) {
         const ibrav = Number(p.ibrav) || 0;
@@ -235,7 +343,7 @@
      *  PRÉREQUIS 1 — vc-relax (optimisation maille + positions)
      * ──────────────────────────────────────────────────────────────────── */
     function genererVCRelax(p) {
-        p = reduceBccPrimitiveCell(p);
+        p = withPressure(reduceBccPrimitiveCell(p));
         const k = p.k_vcrelax || [8, 8, 8];
         const params = { ...p, _k_for_this_step: k };
         const forcThr = p.forc_conv_thr || '1.0d-4';
@@ -243,6 +351,7 @@
 
         const out = [];
         out.push(`! Supra-QE — Prérequis 1 : vc-relax pour ${p.material}`);
+        out.push(pressureHeaderComment(p));
         out.push('&CONTROL');
         out.push(`    calculation   = 'vc-relax'`);
         out.push(`    restart_mode  = 'from_scratch'`);
@@ -407,9 +516,10 @@
      *  1. SCF — pw.x, k modeste (ex. 8³) mais smearing métallique correct
      * ──────────────────────────────────────────────────────────────────── */
     function genererSCF(p) {
-        p = reduceBccPrimitiveCell({ ...p, _k_for_this_step: p.k_scf || [8, 8, 8] });
+        p = withPressure(reduceBccPrimitiveCell({ ...p, _k_for_this_step: p.k_scf || [8, 8, 8] }));
 
         const out = [];
+        out.push(pressureHeaderComment(p));
         out.push('&CONTROL');
         out.push(`    calculation = 'scf'`);
         out.push(`    prefix      = '${p.prefix}'`);
@@ -436,7 +546,7 @@
      *                        + nbnd élevé pour la wannierisation.
      * ──────────────────────────────────────────────────────────────────── */
     function genererNSCF(p) {
-        p = reduceBccPrimitiveCell(p);
+        p = withPressure(reduceBccPrimitiveCell(p));
         const isEPW = (p.method === 'epw');
         const kgrid = isEPW
             ? (p.k_nscf_epw || [8, 8, 8])
@@ -461,8 +571,8 @@
         out.push(`    verbosity   = 'high'`);
         out.push('/');
         // la2F=.true. seulement en mode classique (matdyn.x / lambda.x)
-        // EPW : nosym pour ne pas réduire la grille k (nk1×nk2×nk3 complets).
-        const sysP = { ...params, la2F: !isEPW, nosym: isEPW || !!params.nosym };
+        // EPW ≥5.3 : grille crystal complète SANS nosym (nosym casse kgmap / malloc).
+        const sysP = { ...params, la2F: !isEPW, nosym: !isEPW && !!params.nosym };
         out.push(blocSystem(sysP));
         out.push('&ELECTRONS');
         out.push(`    conv_thr     = ${f(p.conv_thr_nscf || 1e-10, 1)}`);
@@ -485,11 +595,12 @@
      *                     fildvscf pour qu'EPW le lise ensuite.
      * ──────────────────────────────────────────────────────────────────── */
     function genererPhonon(p) {
-        p = reduceBccPrimitiveCell(p);
+        p = withPressure(reduceBccPrimitiveCell(p));
         const q = p.q_phonon || [4, 4, 4];
         const isEPW = (p.method === 'epw');
         const out = [];
         out.push(`! Phonons${isEPW ? ' (préparation EPW)' : ' + couplage e-p'} pour ${p.material}`);
+        out.push(pressureHeaderComment(p));
         out.push('&INPUTPH');
         out.push(`    prefix       = '${p.prefix}'`);
         out.push(`    outdir       = '${p.outdir}'`);
@@ -684,7 +795,7 @@
     }
 
     function genererEPW(p) {
-        p = reduceBccPrimitiveCell(p);
+        p = withPressure(reduceBccPrimitiveCell(p));
         const kc = p.k_nscf_epw || [8, 8, 8];
         const qc = p.q_phonon   || [4, 4, 4];
         const kf = p.k_fine_epw || [40, 40, 40];
@@ -707,6 +818,8 @@
 
         const out = [];
         out.push(`! EPW pour ${p.material} — Wannierisation + Éliashberg`);
+        out.push(pressureHeaderComment(p));
+        out.push("! temps / nstemp = T de l'axe imaginaire Éliashberg (Δ(T)), pas T de réseau.");
         out.push('&inputepw');
         out.push(`    prefix         = '${p.prefix}'`);
         out.push(`    outdir         = '${p.outdir}'`);
@@ -767,6 +880,7 @@
         } else {
             out.push('    ! Éliashberg → Tc, Δ (non magnétique ou non collinéaire)');
             out.push(`    eliashberg     = .true.`);
+            out.push(`    ephwrite       = .true.`);
             if (p.epw_aniso) {
                 out.push(`    laniso         = .true.`);
             } else {
@@ -943,7 +1057,7 @@
      *    { name: 'Nb.scf.in', subdir: 'classic', content: '...' }
      * ──────────────────────────────────────────────────────────────────── */
     function genererTousFichiers(p) {
-        p = reduceBccPrimitiveCell(p);
+        p = withPressure(reduceBccPrimitiveCell(p));
         const classicParams = { ...p, method: 'classic' };
         const epwParams     = { ...p, method: 'epw'     };
 
@@ -1113,6 +1227,15 @@
         wannierOrbital,
         defaultWannierPlan,
         MAG_MODES,
+        GPA_TO_KBAR,
+        BULK_MODULUS_GPA,
+        defaultBulkModulusGPa,
+        murnaghanAlatScale,
+        applyPressureToParams,
+        pressureFolderTag,
+        pressureHeaderComment,
+        withPressure,
+        chemicalSymbol,
         _format: f,
     };
 

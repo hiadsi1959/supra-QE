@@ -15,7 +15,6 @@
     occupations = 'smearing'
     smearing    = 'mv'
     degauss     = 0.020000
-    nosym = .true.
     nbnd = 30
 /
 &ELECTRONS

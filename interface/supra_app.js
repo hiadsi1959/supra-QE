@@ -2744,7 +2744,8 @@
         const barId = { classic: 'wfParamTabsClassic', epw: 'wfParamTabsEpw', sscha: 'wfParamTabsSscha' }[wf];
         const bar = barId ? $('#' + barId) : null;
         if (!bar) return;
-        bar.querySelectorAll('.wf-param-tab').forEach((t, i) => t.classList.toggle('active', i === 0));
+        const tabs = bar.querySelectorAll('.wf-param-tab');
+        tabs.forEach(t => t.classList.toggle('active', t.dataset.section === (wf === 'sscha' ? 'sscha_config' : 'scf')));
         // Sections repliées par défaut après le choix du workflow :
         // cliquer un sous-onglet déplie la carte correspondante.
     }
@@ -4421,6 +4422,9 @@
         }
 
         applyWannierDefaults(APP.structure);
+        rememberEquilibriumCell(APP.structure);
+        syncBulkFromMaterial();
+        updatePressurePreview();
         updateFluxEtapes();
         // Résultats : ne jamais laisser les données de l'ancien matériau à l'écran
         if (typeof RES !== 'undefined') {
@@ -5504,6 +5508,7 @@
     async function ensureFilesGenerated(silent, opts = {}) {
         if (!APP.material)  { if (!silent) setGenStatus('error', "Sélectionne d'abord un matériau."); return false; }
         if (!APP.workflow)  { if (!silent) setGenStatus('error', "Choisis d'abord un workflow (étape 2)."); return false; }
+        if (!await ensurePressureFolderBeforeGenerate()) return false;
         if (opts.force && APP.files?.[APP.workflow]) delete APP.files[APP.workflow];
         if (APP.files?.[APP.workflow] && !opts.force) return true;
 
@@ -5512,8 +5517,20 @@
             applyScfControl(userScf.content);
             const s = extractStructureFromText(userScf.content);
             if (s) {
+                const prevEq = APP.structure ? {
+                    celldm: APP.structure._celldm_eq,
+                    alat: APP.structure._alat_eq,
+                    cell: APP.structure._cell_eq,
+                } : null;
                 s._material = APP.material;
                 APP.structure = applyBccPrimitiveGuard(s);
+                if (prevEq?.celldm) {
+                    APP.structure._celldm_eq = prevEq.celldm;
+                    APP.structure._alat_eq = prevEq.alat;
+                    APP.structure._cell_eq = prevEq.cell;
+                } else if (!(num('fld_press_gpa', 0) > 0)) {
+                    rememberEquilibriumCell(APP.structure);
+                }
                 applyStructureCutoffs(APP.structure);
             }
         }
@@ -6778,6 +6795,162 @@
         });
     }
 
+    function pressureBaseName(name) {
+        return String(name || '')
+            .replace(/_P[\d.p]+GPa$/i, '')
+            .replace(/_T\d+K$/i, '');
+    }
+
+    function qePrefix() {
+        return pressureBaseName(APP.scfCtl?.prefix || APP.material || '');
+    }
+
+    function rememberEquilibriumCell(s) {
+        if (!s) return s;
+        if (!s._celldm_eq && Array.isArray(s.celldm)) s._celldm_eq = s.celldm.slice();
+        if (s._alat_eq == null && s.alat != null) s._alat_eq = s.alat;
+        if (!s._cell_eq && Array.isArray(s.cell_parameters)) {
+            s._cell_eq = s.cell_parameters.map(row => row.slice());
+        }
+        return s;
+    }
+
+    function isolatePressureChecked() {
+        const el = $('#fld_press_isolate');
+        return el ? !!el.checked : true;
+    }
+
+    function pressureNeedsSeparateFolder() {
+        const p = num('fld_press_gpa', 0);
+        if (!(p > 0) || !isolatePressureChecked()) return false;
+        if (typeof SupraInputs === 'undefined' || !SupraInputs.pressureFolderTag) return false;
+        const tag = SupraInputs.pressureFolderTag(p);
+        const mat = String(APP.material || '');
+        return tag && !new RegExp('_' + tag.replace('.', '\\.') + '$', 'i').test(mat);
+    }
+
+    function syncBulkFromMaterial() {
+        const el = $('#fld_bulk_GPa');
+        if (!el || el.dataset.touched) return;
+        if (typeof SupraInputs === 'undefined' || !SupraInputs.defaultBulkModulusGPa) return;
+        el.value = String(SupraInputs.defaultBulkModulusGPa(APP.material));
+    }
+
+    function updatePressurePreview() {
+        const box = $('#pressPreview');
+        if (!box) return;
+        if (typeof SupraInputs === 'undefined' || !SupraInputs.applyPressureToParams) {
+            box.textContent = 'Générateur d’inputs indisponible.';
+            return;
+        }
+        const P = num('fld_press_gpa', 0);
+        const B = num('fld_bulk_GPa', 170);
+        const Bp = num('fld_bulk_bp', 4);
+        const s = APP.structure;
+        rememberEquilibriumCell(s);
+        const cell0 = s?._celldm_eq || s?.celldm;
+        const a0 = Array.isArray(cell0) ? Number(cell0[0]) : (Number(s?.alat) || 0);
+        const scaled = SupraInputs.applyPressureToParams({
+            material: APP.material,
+            pressure_gpa: P,
+            bulk_modulus_gpa: B,
+            bulk_bp: Bp,
+            celldm: a0 > 0 ? [a0] : null,
+        });
+        const a1 = Array.isArray(scaled.celldm) ? Number(scaled.celldm[0]) : a0;
+        const tag = P > 0 ? SupraInputs.pressureFolderTag(P) : '';
+        const isolate = isolatePressureChecked();
+        const folder = (tag && isolate)
+            ? `${pressureBaseName(APP.material)}_${tag}`
+            : (APP.material || '—');
+        if (!(P > 0)) {
+            box.textContent = `P = 0 — maille d'équilibre, dossier ${APP.material || 'actuel'}.`;
+            return;
+        }
+        const sc = scaled.alat_scale != null ? Number(scaled.alat_scale).toFixed(5) : '—';
+        const BP = B + Bp * P;
+        const lines = [
+            `P = ${P} GPa  →  press = ${scaled.press} kbar (namelist &CELL)`,
+            `B₀ = ${B} GPa  B′₀ = ${Bp}  (fixés à P = 0, EOS de Murnaghan)`,
+            `B(P) = B₀ + B′₀·P = ${BP.toFixed(0)} GPa  ·  a/a0 = ${sc}`,
+        ];
+        if (a0 > 0) {
+            lines.push(`celldm(1)  ${a0.toFixed(5)} → ${Number(a1).toFixed(5)} Bohr`);
+        }
+        if (isolate) {
+            lines.push(`Dossier run : inputs/${folder}/  et  outputs/${folder}/  (prefix QE = ${qePrefix() || '—'})`);
+        } else {
+            lines.push(`⚠ Isolation off — écrasera inputs/${folder}/ et outputs/${folder}/`);
+        }
+        box.textContent = lines.join('\n');
+    }
+
+    async function preparePressureRun() {
+        const P = num('fld_press_gpa', 0);
+        if (!(P > 0)) {
+            notifyUser('Indique une pression &gt; 0 GPa.', 'warning');
+            return false;
+        }
+        if (!APP.structure) {
+            notifyUser('Valide d’abord un matériau avec une maille (scf.in).', 'warning');
+            return false;
+        }
+        if (typeof SupraInputs === 'undefined' || !SupraInputs.pressureFolderTag) {
+            notifyUser('Générateur d’inputs indisponible.', 'error');
+            return false;
+        }
+        const tag = SupraInputs.pressureFolderTag(P);
+        const base = pressureBaseName(APP.material);
+        const name = `${base}_${tag}`;
+        if (APP.material === name) {
+            updatePressurePreview();
+            notifyUser(`Déjà sur le run <code>${name}</code>.`, 'success');
+            return true;
+        }
+        const wf = APP.workflow;
+        const snapshot = JSON.parse(JSON.stringify(APP.structure));
+        const ctl = APP.scfCtl ? { ...APP.scfCtl } : null;
+        await selectMaterial(name, { allowNew: true, hasRelax: true });
+        APP.structure = snapshot;
+        APP.structure._material = name;
+        rememberEquilibriumCell(APP.structure);
+        if (ctl) {
+            APP.scfCtl = { ...ctl, prefix: pressureBaseName(ctl.prefix || base) };
+        }
+        $('#champ_materiau').value = name;
+        updatePressurePreview();
+        renderMaterialInfo();
+        updateFluxEtapes();
+        if (wf && typeof window.SupraSelectWorkflow === 'function') {
+            await window.SupraSelectWorkflow(wf);
+        }
+        notifyUser(
+            `Run sous pression <code>${name}</code> : maille d’équilibre conservée, `
+            + `<code>outputs/${base}/</code> (P = 0) n’est pas touché.`,
+            'success'
+        );
+        return true;
+    }
+
+    async function ensurePressureFolderBeforeGenerate() {
+        if (!pressureNeedsSeparateFolder()) return true;
+        return preparePressureRun();
+    }
+
+    function bindPressureInputs() {
+        ['fld_press_gpa', 'fld_bulk_GPa', 'fld_bulk_bp'].forEach(id => {
+            const el = $('#' + id);
+            if (!el) return;
+            el.addEventListener('input', () => {
+                if (id === 'fld_bulk_GPa') el.dataset.touched = '1';
+                updatePressurePreview();
+            });
+            el.addEventListener('change', updatePressurePreview);
+        });
+        $('#fld_press_isolate')?.addEventListener('change', updatePressurePreview);
+        $('#btnPreparePressure')?.addEventListener('click', () => { preparePressureRun(); });
+    }
+
     /* ====================================================================
      *  Paramètres unifiés
      * ==================================================================== */
@@ -6789,9 +6962,10 @@
             projections = projTxt.split(/[;,]/).map(s => s.trim()).filter(Boolean);
         }
         const qePaths = resolveQePathsForGeneration();
+        rememberEquilibriumCell(APP.structure);
         return {
             material:    APP.material,
-            prefix:      APP.scfCtl?.prefix || APP.material,
+            prefix:      qePrefix() || APP.material,
             method:      APP.workflow || 'classic',
             outdir:      qePaths.outdir,
             pseudo_dir:  qePaths.pseudo_dir,
@@ -6803,9 +6977,10 @@
                 if (s?.cell_parameters) return 0;
                 return s?.ibrav ?? 0;
             })(),
-            celldm:      APP.structure?.celldm
+            celldm:      APP.structure?._celldm_eq
+                || APP.structure?.celldm
                 || (APP.structure?.alat ? [APP.structure.alat, 0, 0, 0, 0, 0] : [0, 0, 0, 0, 0, 0]),
-            alat:        APP.structure?.alat || null,
+            alat:        APP.structure?._alat_eq || APP.structure?.alat || null,
             cell_unit:   APP.structure?.cell_unit || (APP.structure?.cell_parameters ? 'alat' : 'angstrom'),
             nat:         APP.structure?.positions?.length || 1,
             ntyp:        APP.structure?.species?.length   || 1,
@@ -6816,7 +6991,10 @@
             species:     APP.structure?.species   || [],
             positions:   APP.structure?.positions || [],
             atomic_positions_units: APP.structure?.positions_unit || 'crystal',
-            cell_parameters: APP.structure?.cell_parameters || null,
+            cell_parameters: APP.structure?._cell_eq || APP.structure?.cell_parameters || null,
+            pressure_gpa:     num('fld_press_gpa', 0),
+            bulk_modulus_gpa: num('fld_bulk_GPa', 170),
+            bulk_bp:          num('fld_bulk_bp', 4),
 
             k_scf:       [ intv('fld_kscf_1', 12), intv('fld_kscf_2', 12), intv('fld_kscf_3', 12) ],
             k_nscf:      kc,
@@ -7197,8 +7375,17 @@
             notifyUser('Fichier <code>.bxsf</code> prêt — tu peux visualiser dans XCrySDen.', 'success');
             return { ok: true };
         }
-        notifyUser(final?.message || 'fs.x n\'a pas produit de .bxsf valide.', 'warning');
-        return { ok: false, reason: 'fs_failed', message: final?.message };
+        const rebuilt = await SupraAPI.ensureBxsf({ material: APP.material, force: true });
+        if (rebuilt?.ok) {
+            notifyUser(
+                'fs.x refuse la grille crystal EPW — surface de Fermi reconstruite depuis le NSCF.',
+                'success');
+            return { ok: true, source: 'nscf_xml', bxsf_path: rebuilt.bxsf_path };
+        }
+        notifyUser(
+            rebuilt?.error || final?.message || 'fs.x n\'a pas produit de .bxsf valide.',
+            'warning');
+        return { ok: false, reason: 'fs_failed', message: rebuilt?.error || final?.message };
     }
 
     let _activeJobId = null;
@@ -7548,6 +7735,132 @@
         return '';
     }
 
+    function lecturePhysiqueHtml(d) {
+        if (!d) return '';
+        const se = d.epw?.scalars || {};
+        const sc = d.classic?.scalars || {};
+        const s = (se.lambda != null) ? se : sc;
+        const lit = literatureEntry(d.material);
+        const lam = s.lambda;
+        const wlog = s.omega_log_K;
+        const wlogMeV = s.omega_log_meV ?? (wlog != null ? wlog / 11.604518121550082 : null);
+        const adRow = pickTcRow(d.epw?.tc_table, 0.10) || pickTcRow(d.epw?.tc_table, 0.13);
+        const tcAD = se.tc_allen_dynes_epw_K ?? adRow?.tc_allen_dynes_K ?? se.tc_reported_K;
+        const tcM = se.tc_mcmillan_epw_K ?? adRow?.tc_mcmillan_K;
+        const tcEl = se.tc_interp_K;
+        const gap = se.gap_meV;
+        const mat = escapeHtml(d.material || APP.material || '');
+        const epwDone = epwWorkflowFinished(d);
+
+        const rows = [];
+        const add = (lab, calc, exp, unit, digits) => {
+            const c = (calc == null || !Number.isFinite(Number(calc))) ? null : Number(calc);
+            const e = (exp == null || !Number.isFinite(Number(exp))) ? null : Number(exp);
+            let delta = '—';
+            if (c != null && e != null && e !== 0) {
+                const p = 100 * (c - e) / e;
+                delta = `${p >= 0 ? '+' : ''}${p.toFixed(0)} %`;
+            }
+            rows.push(`<tr>
+                <td>${lab}</td>
+                <td class="res-num">${c == null ? '—' : c.toFixed(digits)}${c != null && unit ? ' ' + unit : ''}</td>
+                <td class="res-num">${e == null ? '—' : e.toFixed(digits)}${e != null && unit ? ' ' + unit : ''}</td>
+                <td class="res-num">${delta}</td>
+            </tr>`);
+        };
+        add('λ', lam, lit?.lambda, '', 2);
+        add('ω<sub>log</sub>', wlog, lit?.omega_log_K, 'K', 0);
+        add('T<sup>c</sup> Allen–Dynes', tcAD, lit?.Tc_K, 'K', 2);
+        add('Δ<sub>0</sub>', gap, lit?.gap_meV, 'meV', 2);
+
+        let verdict = '';
+        if (!epwDone && sc.lambda == null) {
+            verdict = `Pas encore de λ / T<sup>c</sup> à interpréter pour <strong>${mat}</strong>.`;
+        } else if (lam != null && lam >= 1.5) {
+            verdict = `<strong>${mat}</strong> est un métal à couplage e–ph <em>fort</em> `
+                + `(λ = ${lam.toFixed(2)}). La formule de McMillan n’est pas valable ici `
+                + `(elle suppose λ ≲ 1.5) ; <strong>Allen–Dynes</strong> `
+                + `(T<sup>c</sup> = ${fmtNum(tcAD, 2)} K) est l’estimate de ce run.`;
+            if (lit?.Tc_K != null) {
+                verdict += ` La T<sup>c</sup> expérimentale est <strong>${lit.Tc_K} K</strong>.`;
+            }
+            if (lit?.lambda != null && lam > 1.6 * lit.lambda) {
+                verdict += ` λ calculé dépasse nettement la littérature (≈ ${lit.lambda}) : `
+                    + `la grille k/q et les phonons de ce calcul <em>surestiment</em> le couplage ; `
+                    + `la proximité de T<sup>c</sup> Allen–Dynes avec l’expérience est en partie une compensation `
+                    + `(ω<sub>log</sub> trop petit × λ trop grand).`;
+            }
+        } else if (lam != null) {
+            verdict = `<strong>${mat}</strong> : ${interpretLambda(lam)} `
+                + `T<sup>c</sup> Allen–Dynes = ${fmtNum(tcAD, 2)} K`
+                + (lit?.Tc_K != null ? ` (expérience ${lit.Tc_K} K).` : '.');
+        }
+
+        const paras = [];
+        paras.push(`Les paires de Cooper se forment sur la <strong>surface de Fermi</strong> : `
+            + `électrons dans une coquille d’épaisseur ~ ħω<sub>log</sub> autour de E<sub>F</sub>. `
+            + `α²F(ω) pèse quels phonons médient l’attraction ; λ = 2 ∫ α²F(ω)/ω dω en est l’intégrale.`);
+        if (wlogMeV != null) {
+            paras.push(`ω<sub>log</sub> ≈ <strong>${wlogMeV.toFixed(2)} meV</strong> `
+                + `(${fmtNum(wlog, 0)} K) fixe l’échelle d’énergie des phonons qui portent λ. `
+                + `Un ω<sub>log</sub> trop bas abaisse T<sup>c</sup> McMillan même si λ est grand.`);
+        }
+        if (tcM != null && tcAD != null) {
+            paras.push(`McMillan donne ${fmtNum(tcM, 2)} K ; Allen–Dynes (facteurs f₁, f₂ de fort couplage) `
+                + `donne ${fmtNum(tcAD, 2)} K. `
+                + (tcEl != null
+                    ? `T<sup>c</sup> Éliashberg (fermeture de Δ(T)) = ${fmtNum(tcEl, 2)} K — c’est la référence.`
+                    : `Pas de T<sup>c</sup> Éliashberg : la température demandée à epw.x est au-dessus de T<sup>c</sup>, `
+                      + `le gap imaginaire s’est fermé (Δ = 0). Relancer avec temps ≲ T<sup>c</sup> pour Δ(T).`));
+        }
+        if (gap != null && tcAD != null) {
+            const ratio = se.bcs_ratio != null ? se.bcs_ratio : (2 * gap) / (tcAD * 0.086173);
+            paras.push(`Δ<sub>0</sub> = ${gap.toFixed(2)} meV `
+                + `(2Δ/k<sub>B</sub>T<sup>c</sup> ≈ ${ratio.toFixed(2)} ; BCS faible couplage = 3.53). `
+                + (ratio < 2.5
+                    ? `Ce rapport trop bas vient d’un Δ estimé via McMillan, pas d’une solution Éliashberg convergée.`
+                    : interpretBcs(ratio)));
+        }
+        const fsS = se.n_k_on_fs ?? sc.n_k_on_fs;
+        const nB = se.n_bands_near_ef ?? sc.n_bands_near_ef;
+        if (fsS != null) {
+            let extra = `. Voir l’onglet Anisotropie pour la géométrie 3D.`;
+            if (/^nb$/i.test(pressureBaseName(d.material))) {
+                extra = `. Pour le Nb cubique centré : octaèdre de trous autour de Γ `
+                    + `et réseau électronique « jungle-gym » — vue 3D dans l’onglet Anisotropie.`;
+            }
+            paras.push(`La SF recoupe <strong>${fsS}</strong> k-points de la grille`
+                + (nB != null ? ` · <strong>${nB}</strong> bande(s) coupent E<sub>F</sub>` : '')
+                + extra);
+        }
+        const extraNotes = (d.epw?.notes || []).concat(d.classic?.notes || [])
+            .filter(n => n && !String(n).includes('JOB DONE'));
+        extraNotes.forEach(n => paras.push(escapeHtml(String(n))));
+        const pTag = String(d.material || APP.material || '').match(/_P([\d.p]+)GPa$/i);
+        const pLabel = pTag
+            ? `pression cible ≈ ${escapeHtml(pTag[1].replace('p', '.'))} GPa (dossier isolé ${mat})`
+            : 'pression nulle (maille d’équilibre)';
+        paras.push(
+            `<strong>Conditions de ce run</strong> — ${pLabel} ; phonons harmoniques à T = 0 K. `
+            + 'La température EPW (<code>temps</code>) est celle du gap Δ(T), pas la température du réseau. '
+            + 'T de réseau (phonons anharmoniques) = voie SSCHA. '
+            + 'Δ(T) utile : relancer Éliashberg avec temps ≲ T<sup>c</sup>.'
+        );
+
+        return `<div class="res-lecture">
+            <h5>Lecture physique</h5>
+            <p class="res-lecture-verdict">${verdict}</p>
+            ${rows.length ? `<div class="res-table-wrap"><table class="res-table res-lecture-cmp">
+                <caption>Calcul (ce run) vs littérature${lit ? ` — ${escapeHtml(lit.id)}` : ''}</caption>
+                <thead><tr><th>Grandeur</th><th>Ce calcul</th><th>Littérature</th><th>Écart</th></tr></thead>
+                <tbody>${rows.join('')}</tbody>
+            </table></div>` : ''}
+            <div class="res-interpret res-lecture-body">${
+                paras.map(p => `<p style="margin:0 0 8px;">${p}</p>`).join('')
+            }</div>
+        </div>`;
+    }
+
     function interpretMagnetism(s) {
         if (!s || !s.mag_mode || s.mag_mode === 'none') return '';
         const lab = s.mag_mode_label || s.mag_mode;
@@ -7643,8 +7956,8 @@
         return `<h5>Surface de Fermi — lieu des paires de Cooper</h5>
             <div class="res-interpret">${bits.map(b => `<p style="margin:0 0 8px;">${b}</p>`).join('')}
             <p class="muted" style="margin:0;">${src}
-                Visualisation 3D : <strong>XCrySDen</strong> (<code>.bxsf</code>), pas un graphe interne.
-                Histogramme E−E<sub>F</sub> ci-dessous = occupation, pas la SF géométrique.</p></div>`;
+                Géométrie 3D : onglet <strong>Anisotropie</strong> (isosurface E = E<sub>F</sub> dans le navigateur)
+                ou XCrySDen (<code>.bxsf</code>). L’histogramme E−E<sub>F</sub> compte les occupations, ce n’est pas la forme de la SF.</p></div>`;
     }
 
     const RESULT_CATALOG = [
@@ -7933,7 +8246,6 @@
         scheduleLiteratureRefresh();
         if (!d) {
             box.innerHTML = literatureCardHtml(APP.material)
-                + literatureCatalogHtml(APP.material)
                 + resNoData('Journal vide : valide un matériau, les sorties sont lues automatiquement.');
             return;
         }
@@ -7948,7 +8260,6 @@
         const magE = interpretMagnetism(se);
         if (magC) remarks.push(magC);
         if (magE && magE !== magC) remarks.push('EPW — ' + magE);
-        remarks.push(interpretLambda(sc.lambda ?? se.lambda));
         if (sc.lambda != null && se.lambda != null && sc.lambda > 0) {
             const dp = 100 * (se.lambda - sc.lambda) / sc.lambda;
             remarks.push(`Écart λ EPW vs classique : ${dp >= 0 ? '+' : ''}${dp.toFixed(1)} %. `
@@ -7956,15 +8267,12 @@
                     ? 'Écart notable : vérifier fenêtres Wannier, fsthick et grilles k/q.'
                     : 'Les deux voies sont cohérentes à ce stade.'));
         }
-        const bcs = interpretBcs(se.bcs_ratio);
-        if (bcs) remarks.push(bcs);
         if (sc.soft_modes) remarks.push('Modes phononiques mous (ω_min < 0) : Tᶜ à interpréter avec prudence.');
-        (d.classic?.notes || []).concat(d.epw?.notes || []).forEach(n => remarks.push(escapeHtml(n)));
 
         const nFiles = (d.classic?.inventory?.length || 0) + (d.epw?.inventory?.length || 0);
-        box.innerHTML = literatureCardHtml(d.material) + literatureCatalogHtml(d.material) + `
+        box.innerHTML = literatureCardHtml(d.material) + `
             <div class="res-journal-head">
-                <h3>Journal de résultats — ${escapeHtml(d.material)}</h3>
+                <h3>Fiche technique — ${escapeHtml(d.material)}</h3>
                 <p class="muted" style="margin:0;">
                     ${new Date().toLocaleString()} · ${nFiles} fichier(s) · μ* = ${
                         (d.mu_stars || []).map(m => Number(m).toFixed(2)).join(', ') || '—'}
@@ -7974,13 +8282,15 @@
             ${progressRowHtml('classic', d.classic)}
             ${progressRowHtml('epw', d.epw)}
             ${magnetismSheetHtml(d)}
+            ${lecturePhysiqueHtml(d)}
             ${fermiSheetHtml(d)}
-            <h5>Remarques et interprétations</h5>
-            <div class="res-interpret">${remarks.map(r => `<p style="margin:0 0 8px;">${r}</p>`).join('')}</div>
+            ${remarks.length ? `<h5>Remarques de chaîne</h5>
+            <div class="res-interpret">${remarks.map(r => `<p style="margin:0 0 8px;">${r}</p>`).join('')}</div>` : ''}
             ${renderResultCatalog(d)}
             <p class="muted" style="margin:0;">
-                Courbes (α²F, Δ(T), Δ_k, dispersion…) : dérouler la page.
-                Fiche autonome : boutons <strong>Ouvrir HTML</strong> / <strong>Ouvrir PDF</strong> en tête du journal.
+                Cette fiche ne contient que <strong>${escapeHtml(d.material)}</strong>.
+                Synthèse, spectres, surface de Fermi et fichiers : onglets à droite.
+                Export : <strong>Ouvrir HTML</strong> / <strong>Ouvrir PDF</strong>.
             </p>`;
         if (typeof SupraI18n !== 'undefined' && SupraI18n.refresh) SupraI18n.refresh(box);
     }
@@ -7995,7 +8305,7 @@
             resPlotModeCoupling: 'λ_qν par mode : identifie quels phonons (et quels q) dominent le couplage.',
             resPlotGammaOmega: 'Largeurs de raie γ_qν : liées à λ_qν et à N(E_F) ; des γ énormes peuvent trahir un smearing trop fort.',
             resPlotGapT: 'Δ(T) EPW : Tᶜ est la température où le gap se ferme. Plus fiable que McMillan pour λ ≳ 1.',
-            resPlotFermi: 'Histogramme des états E−E_F (occupation) : ce n\'est pas la surface 3D. La SF se visualise dans XCrySDen via le fichier .bxsf produit par fs.x.',
+            resPlotFermi: 'Histogramme des états E−E_F (occupation) : ce n\'est pas la géométrie 3D. La surface de Fermi se dessine dans l\'onglet Anisotropie (isosurface) ou dans XCrySDen (.bxsf).',
             resPlotGapHist: 'Histogramme Δ_k : un seul pic → gap isotrope ; plusieurs pics → feuillets / anisotropie.',
             resPlotLambdaPairs: 'λ(q,ν) interpolé EPW : carte du couplage sur la zone de Brillouin.',
             resPlotDecay: 'Décroissance Wannier : plus c\'est rapide, meilleure est la localisation (qualité de l\'interpolation).',
@@ -8051,9 +8361,14 @@
         const cards = [
             kpiCard({ label: 'Tᶜ Allen–Dynes', value: fmtNum(adC?.tc_allen_dynes_K, 2), unit: 'K',
                 route: 'classic', sub: muSub(adC) }),
-            kpiCard({ label: 'Tᶜ Éliashberg', value: fmtNum(se.tc_interp_K || se.tc_reported_K, 2),
+            kpiCard({ label: 'Tᶜ Allen–Dynes', value: fmtNum(
+                    se.tc_allen_dynes_epw_K ?? adE?.tc_allen_dynes_K, 2), unit: 'K',
+                route: 'epw', sub: se.tc_allen_dynes_epw_K != null
+                    ? 'formule EPW (λ élevé)'
+                    : muSub(adE) }),
+            kpiCard({ label: 'Tᶜ Éliashberg', value: fmtNum(se.tc_interp_K, 2),
                 unit: 'K', route: 'epw',
-                sub: se.tc_interp_K != null ? 'fermeture du gap Δ(T)' : 'annoncée par epw.x' }),
+                sub: 'fermeture du gap Δ(T)' }),
             kpiCard({ label: 'λ classique', value: fmtNum(sc.lambda, 3), route: 'classic',
                 sub: sc.omega_log_K != null ? `ω_log = ${fmtNum(sc.omega_log_K, 1)} K` : '' }),
             kpiCard({ label: 'λ EPW', value: fmtNum(se.lambda, 3), route: 'epw',
@@ -8138,7 +8453,7 @@
     function literatureEntry(material) {
         const db = LIT_DB;
         if (!db || !material) return null;
-        const key = litNorm(material);
+        const key = litNorm(pressureBaseName(material));
         if (!key) return null;
         const entries = db.entries || [];
         const byId = entries.find(e => litNorm(e.id) === key);
@@ -8391,6 +8706,7 @@
         const clsEpw = resColumnClass('epw', d);
         const litEntry = literatureEntry(d.material);
         html.push(litHead);
+        html.push(lecturePhysiqueHtml(d));
 
         if (getResultsRouteView() === 'active') {
             const f = resultsFocusWorkflow();
@@ -8871,24 +9187,45 @@
             || (APP.workflow && stepState('nscf', APP.workflow) === 'done');
         const canAutoFs = !viz.ready && nscfDone && fsBinOk !== false;
         let status;
+        const matName = String(d.material || APP.material || '');
+        const isBccNb = /^nb$/i.test(matName);
         if (viz.ready && viz.bxsf) {
-            status = `Fichier BXSF trouvé : <code>${escapeHtml(viz.bxsf)}</code>.
-                <strong>Afficher en 3D ici</strong> dessine l'isosurface dans le navigateur
-                (pratique depuis un autre PC) ; <strong>Visualiser</strong> ouvre XCrySDen
-                sur la machine de calcul (visualiseur standard Quantum ESPRESSO) :`;
+            status = `Isosurface E = E<sub>F</sub> reconstruite depuis le NSCF `
+                + `(<code>${escapeHtml(viz.bxsf)}</code>). `
+                + `Chaque couleur est un feuillet (une bande qui coupe E<sub>F</sub>) : `
+                + `c’est là que se forment les paires de Cooper.`;
         } else {
             status = `Pas encore de <code>.bxsf</code> — rien à dessiner pour l'instant.
-                Après SCF + NSCF (<code>JOB DONE</code>), lance <code>fs.x</code>.
-                Ce n'est pas une étape de la chaîne automatique (ph.x / matdyn / epw). Input :`;
+                Après SCF + NSCF (<code>JOB DONE</code>), lance <code>fs.x</code>
+                (ou reconstruction automatique depuis le XML si la grille est crystal complète).`;
         }
         const frmsf = viz.frmsf
             ? `<p class="muted" style="margin:8px 0 0;">FermiSurfer (coloration Δ<sub>k</sub> sur la SF, optionnel) :
                 <code>fermisurfer ${escapeHtml(viz.frmsf)}</code></p>`
             : '';
         const bxsfRel = viz.bxsf || '';
+        const physicsFs = isBccNb
+            ? `<div class="res-interpret res-fermi-physics">
+                <p style="margin:0 0 8px;"><strong>Nb cubique centré — géométrie attendue.</strong>
+                Deux feuillets classiques portent le couplage e–ph :</p>
+                <ul style="margin:0 0 8px 1.2em;padding:0;">
+                    <li><strong>octaèdre de trous</strong> autour de Γ (bande avec E(Γ) &gt; E<sub>F</sub>) ;</li>
+                    <li><strong>jungle-gym</strong> électronique (tubes le long des arêtes de la zone de Brillouin).</li>
+                </ul>
+                <p style="margin:0;">Les paires de Cooper vivent sur ces surfaces.
+                Une grille NSCF 8×8×8 est interpolée visuellement (~25³) : cela lisse les facettes,
+                ce n’est <em>pas</em> un nouveau calcul DFT.</p>
+               </div>`
+            : `<div class="res-interpret res-fermi-physics">
+                <p style="margin:0;">Chaque feuillet coloré est une bande qui coupe E<sub>F</sub>.
+                Feuillet <em>trou</em> : E(Γ) &gt; E<sub>F</sub> (poche vide au centre de la zone) ;
+                feuillet <em>électron</em> : E(Γ) &lt; E<sub>F</sub>.
+                Les paires de Cooper se forment sur ces surfaces.</p>
+               </div>`;
         box.innerHTML = `<div class="res-plot-card res-fermi-viz-card">
-            <h5>Visualisation 3D — surface de Fermi (navigateur ou XCrySDen)</h5>
-            <p class="res-plot-meta">${wf ? ROUTE_META[wf].short + ' · ' : ''}fs.x → .bxsf → xcrysden --bxsf</p>
+            <h5>Surface de Fermi 3D — isosurface E = E<sub>F</sub></h5>
+            <p class="res-plot-meta">${wf ? ROUTE_META[wf].short + ' · ' : ''}${escapeHtml(status)}</p>
+            ${physicsFs}
             <div class="res-fermi-actions">
                 <button type="button" class="btn btn-secondary" id="btnRunFsExport"
                     ${canAutoFs ? '' : 'disabled'}
@@ -8897,19 +9234,29 @@
                 </button>
                 <button type="button" class="btn btn-primary" id="btnOpenFermiXcrysden"
                     ${viz.ready ? '' : 'disabled'} title="Lance XCrySDen sur le PC serveur (API)">
-                    🧊 Visualiser la surface de Fermi
+                    🧊 XCrySDen
                 </button>
                 <button type="button" class="btn btn-primary" id="btnFermi3dHere"
                     ${viz.ready ? '' : 'disabled'}
-                    title="Dessine l'isosurface E = E_F ici, sans XCrySDen">
-                    🌐 Afficher en 3D ici
+                    title="Recharge l'isosurface E = E_F ici">
+                    🌐 Recharger la vue 3D
                 </button>
                 <button type="button" class="btn btn-secondary" id="btnDownloadBxsf"
                     ${viz.ready ? '' : 'disabled'}>📥 Télécharger .bxsf</button>
-                <button type="button" class="btn btn-secondary" id="btnCopyFermiCmd">📋 Copier la commande</button>
+                <button type="button" class="btn btn-secondary" id="btnCopyFermiCmd">📋 Commande XCrySDen</button>
             </div>
-            <div class="res-fermi-3d" id="fermi3dBox" hidden>
-                <canvas id="fermi3dCanvas" class="res-fermi-3d-canvas"></canvas>
+            <div class="res-fermi-3d" id="fermi3dBox" ${viz.ready ? '' : 'hidden'}>
+                <div class="res-fermi-toolbar">
+                    <span>Vue</span>
+                    <button type="button" class="btn-mini fermi-view" data-view="iso">iso</button>
+                    <button type="button" class="btn-mini fermi-view" data-view="100">[100]</button>
+                    <button type="button" class="btn-mini fermi-view" data-view="110">[110]</button>
+                    <button type="button" class="btn-mini fermi-view" data-view="111">[111]</button>
+                    <span class="muted" style="margin-left:auto;">glisser = rotation · molette = zoom</span>
+                </div>
+                <canvas id="fermi3dCanvas" class="res-fermi-3d-canvas" role="img"
+                    aria-label="Surface de Fermi 3D de ${escapeHtml(matName)}"></canvas>
+                <div class="res-fermi-legend" id="fermi3dLegend"></div>
                 <p class="muted res-fermi-3d-hint" id="fermi3dHint"></p>
             </div>
             <p style="margin:10px 0 8px;">${status}</p>
@@ -8964,40 +9311,77 @@
                 notifyUser(c, 'info');
             }
         });
-        $('#btnFermi3dHere')?.addEventListener('click', async () => {
-            const box = $('#fermi3dBox');
+        async function mountFermi3dHere() {
+            const host = $('#fermi3dBox');
             const canvas = $('#fermi3dCanvas');
             const hint = $('#fermi3dHint');
-            if (!box || !canvas) return;
+            const legend = $('#fermi3dLegend');
+            if (!host || !canvas) return;
             if (!window.SupraFermi3D) {
                 notifyUser('Module 3D absent (supra_fermi3d.js non chargé).', 'error');
                 return;
             }
-            box.hidden = false;
-            hint.textContent = 'Lecture du .bxsf et calcul de l’isosurface…';
+            host.hidden = false;
+            if (hint) hint.textContent = 'Calcul de l’isosurface E = E_F…';
             const p = pickFermiVizData() || pick;
             const r = await SupraAPI.fermiMesh({
                 material: d.material || APP.material || '',
                 bxsf_path: p?.viz?.bxsf || bxsfRel || '',
             });
             if (!r?.ok) {
-                hint.textContent = '';
+                if (hint) hint.textContent = '';
                 notifyUser(r?.error || 'Isosurface impossible à calculer.', 'warning');
                 return;
             }
             stopFermi3d();
             const m = window.SupraFermi3D.mount(canvas, r);
             if (!m.ok) {
-                box.hidden = true;
+                host.hidden = true;
                 notifyUser(m.error === 'webgl'
                     ? 'WebGL indisponible dans ce navigateur — utilise XCrySDen.'
                     : 'Aucun triangle à E_F : vérifie que le NSCF couvre bien E_F.', 'warning');
                 return;
             }
             APP._fermi3dStop = m.stop;
-            const ef = r.ef_eV != null ? ` · E_F = ${Number(r.ef_eV).toFixed(3)} eV` : '';
-            hint.textContent = `${m.triangles} triangles${ef} — glisse pour tourner, molette pour zoomer.`;
+            APP._fermi3d = m;
+            const ef = r.ef_eV != null ? `E_F = ${Number(r.ef_eV).toFixed(3)} eV` : '';
+            const gridN = (r.nx && r.ny && r.nz) ? `${r.nx}×${r.ny}×${r.nz}` : '';
+            const from = r.refined_from
+                ? `interpolé depuis ${r.refined_from[0]}×${r.refined_from[1]}×${r.refined_from[2]}`
+                : 'grille BXSF';
+            if (hint) {
+                hint.textContent = `${m.triangles} triangles · ${ef}`
+                    + (gridN ? ` · maille ${gridN} (${from})` : '');
+            }
+            if (legend) {
+                const items = (r.bands || []).map((b, i) => {
+                    const col = (window.SupraFermi3D.COLORS || [])[i % 5] || [0.5, 0.5, 0.5];
+                    const css = `rgb(${Math.round(col[0]*255)}, ${Math.round(col[1]*255)}, ${Math.round(col[2]*255)})`;
+                    const kind = b.kind === 'hole'
+                        ? 'poche de trous (E(Γ) > E_F)'
+                        : b.kind === 'electron'
+                            ? 'feuillet électronique (E(Γ) < E_F)'
+                            : 'feuillet';
+                    const ntri = b.triangles != null ? ` · ${b.triangles} triangles` : '';
+                    return `<span class="res-fermi-swatch">
+                        <i style="background:${css}"></i>
+                        bande ${escapeHtml(String(b.band))} — ${kind}${ntri}
+                    </span>`;
+                }).join('');
+                legend.innerHTML = items || '';
+            }
+        }
+        $('#btnFermi3dHere')?.addEventListener('click', () => { mountFermi3dHere(); });
+        box.querySelectorAll('.fermi-view').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (APP._fermi3d && typeof APP._fermi3d.setView === 'function') {
+                    APP._fermi3d.setView(btn.dataset.view);
+                }
+            });
         });
+        if (viz.ready && viz.bxsf) {
+            queueMicrotask(() => mountFermi3dHere());
+        }
         $('#btnDownloadBxsf')?.addEventListener('click', async () => {
             if (!bxsfRel) return;
             const r = await SupraAPI.readFile(bxsfRel);
@@ -9464,16 +9848,14 @@
     /* ── Navigation entre modules ─────────────────────────────────────── */
     function switchResModule(name) {
         RES.module = name || 'journal';
-        const journal = RES.module === 'journal';
-        $('#zoneWfResultats')?.classList.toggle('res-journal-open', journal);
+        $('#zoneWfResultats')?.classList.remove('res-journal-open');
         $$('.res-tab').forEach(b => {
             const on = b.dataset.resModule === RES.module;
             b.classList.toggle('active', on);
             b.setAttribute('aria-selected', on ? 'true' : 'false');
         });
         $$('.res-module').forEach(p => {
-            const on = journal || p.dataset.resPanel === RES.module;
-            p.classList.toggle('active', on);
+            p.classList.toggle('active', p.dataset.resPanel === RES.module);
         });
     }
 
@@ -9498,7 +9880,13 @@ svg{max-width:100%;height:auto;}`;
         const d = RES.data;
         const mat = escapeHtml(d?.material || APP.material || 'matériau');
         const stamp = new Date().toLocaleString();
-        const grab = (id) => ($(id)?.innerHTML || '');
+        const grab = (id) => {
+            const el = $(id);
+            if (!el) return '';
+            const clone = el.cloneNode(true);
+            clone.querySelectorAll('.lit-catalog').forEach(n => n.remove());
+            return clone.innerHTML || '';
+        };
         const plots = ['resPlotA2F', 'resPlotA2FCompare', 'resPlotBroadenings', 'resPlotDispersion',
             'resPlotGapT', 'resFermiXcrysden', 'resPlotFermi', 'resPlotGapHist']
             .map(id => grab('#' + id)).filter(html => html && !html.includes('alert-info')).join('\n');
@@ -9687,6 +10075,7 @@ ${plots}
         bindButtons();
         bindPathsEditor();
         bindGridInputs();
+        bindPressureInputs();
         bindParallel();
         bindResultsExplorer();
         updateKQVisual();

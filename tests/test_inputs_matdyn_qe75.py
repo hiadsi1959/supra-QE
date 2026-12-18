@@ -82,7 +82,7 @@ const epw = ctx.SupraInputs.genererNSCF({
 if (!epw.includes('K_POINTS crystal')) process.exit(2);
 if (epw.includes('K_POINTS automatic')) process.exit(3);
 if (!/^512$/m.test(epw)) process.exit(4);
-if (!/nosym\s*=\s*\.true\./.test(epw)) process.exit(5);
+if (/nosym\s*=\s*\.true\./.test(epw)) process.exit(5);
 const nlines = epw.split('\n').filter(l => /^\s+[0-9.]+\s+[0-9.]+\s+[0-9.]+\s+/.test(l)).length;
 if (nlines !== 512) process.exit(6);
 const classic = ctx.SupraInputs.genererNSCF({
@@ -152,6 +152,15 @@ if (!/nbndsub\s*=\s*4/.test(pb)) process.exit(6);
 """
     r = subprocess.run([node, "-e", script], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr or r.stdout
+
+
+def test_epw_eliashberg_sets_ephwrite():
+    """EPW 6.1 : eliashberg=.true. exige ephwrite (prefix.ephmat/freq)."""
+    text = INPUTS_JS.read_text(encoding="utf-8")
+    start = text.index("function genererEPW")
+    end = text.index("function validateEpwInput", start)
+    src = text[start:end]
+    assert "ephwrite       = .true." in src
 
 
 def test_epw_collinear_uses_lsda_not_eliashberg():
@@ -242,6 +251,55 @@ const manual = ctx.SupraInputs.genererEPW({
 });
 if (!manual.includes('dis_win_min')) process.exit(4);
 if (!manual.includes('10.0000')) process.exit(5);
+"""
+    r = subprocess.run([node, "-e", script], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr or r.stdout or f"exit {r.returncode}"
+
+
+def test_murnaghan_pressure_scales_celldm_and_kbar():
+    """P = 10 GPa sur Nb : celldm contracté, press = 100 kbar, pas de double scale."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    assert node, "node requis pour exécuter supra_inputs.js"
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync('interface/supra_inputs.js', 'utf8');
+const ctx = { console };
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+const S = ctx.SupraInputs;
+if (S.defaultBulkModulusGPa('Nb') !== 170) process.exit(2);
+if (S.defaultBulkModulusGPa('Nb_P10GPa') !== 170) process.exit(3);
+if (S.pressureFolderTag(10) !== 'P10GPa') process.exit(4);
+if (S.GPA_TO_KBAR !== 10) process.exit(5);
+const p0 = S.applyPressureToParams({ celldm: [6.329], pressure_gpa: 0, bulk_modulus_gpa: 170 });
+if (Math.abs(p0.celldm[0] - 6.329) > 1e-12) process.exit(6);
+const p10 = S.applyPressureToParams({
+  celldm: [6.329], pressure_gpa: 10, bulk_modulus_gpa: 170, bulk_bp: 4,
+});
+if (Math.abs(p10.press - 100) > 1e-9) process.exit(7);
+if (!(p10.celldm[0] > 6.20 && p10.celldm[0] < 6.23)) process.exit(8);
+const twice = S.withPressure(S.withPressure({
+  celldm: [6.329], pressure_gpa: 10, bulk_modulus_gpa: 170, bulk_bp: 4,
+}));
+if (Math.abs(twice.celldm[0] - p10.celldm[0]) > 1e-12) process.exit(9);
+const nb = {
+  material: 'Nb_P10GPa', prefix: 'Nb', outdir: './', pseudo_dir: './pseudos/',
+  ibrav: 3, nat: 1, ntyp: 1, ecutwfc: 60, celldm: [6.329],
+  pressure_gpa: 10, bulk_modulus_gpa: 170, bulk_bp: 4,
+  species: [{ symbol: 'Nb', mass: 92.9, pseudo: 'Nb_oncv.UPF' }],
+  positions: [{ sym: 'Nb', x: 0, y: 0, z: 0 }],
+};
+const scf = S.genererSCF(nb);
+if (!scf.includes('Pression cible 10 GPa')) process.exit(10);
+if (!scf.includes('prefix      = \'Nb\'')) process.exit(11);
+const vc = S.genererVCRelax(nb);
+if (!/press\s+=\s+100/.test(vc)) process.exit(12);
+const epw = S.genererEPW(nb);
+if (!epw.includes('pas T de réseau')) process.exit(13);
 """
     r = subprocess.run([node, "-e", script], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr or r.stdout or f"exit {r.returncode}"

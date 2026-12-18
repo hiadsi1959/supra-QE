@@ -494,6 +494,37 @@ def test_parse_epw_output_ajoute_tc_interpole_et_z():
     assert p['is_anisotropic'] is True
 
 
+def test_parse_epw_output_epw61_allen_dynes_et_w_log():
+    """EPW 6.1 : chaînes Estimated w_log / Allen-Dynes, pas de JOB DONE."""
+    text = """\
+     Electron-phonon coupling strength =    3.9322169
+
+     Estimated Tc using McMillan expression =    5.2059 K  for muc =    0.1000
+     Estimated Tc using Allen-Dynes modified McMillan expression =    9.0398 K
+     Estimated Tc using SISSO trained on high-throughput data =   13.3596 K
+     Estimated w_log =    2.2483 meV
+     Estimated BCS superconducting gap using McMillan Tc =    0.7895 meV
+     WARNING: tempsmin =   30.000 K is larger than McMillan Tc =    5.206 K
+
+     Please consider citing
+     EPW : G. Pizzi et al., J. Phys. Condens. Matter 32, 165902 (2020)
+
+     Total program execution      1399.12 secs CPU    1592.88 secs WALL
+"""
+    p = SR.parse_epw_output(text)
+    assert p['lambda'] == pytest.approx(3.9322169)
+    assert p['omega_log_meV'] == pytest.approx(2.2483)
+    assert p['tc_allen_dynes_K'] == pytest.approx(9.0398)
+    assert p['tc_mcmillan_K'] == pytest.approx(5.2059)
+    assert p['tc_sisso_K'] == pytest.approx(13.3596)
+    assert p['tc_K'] == pytest.approx(9.0398)
+    assert p['gap_meV'] == pytest.approx(0.7895)
+    assert p['temps_above_tc'] is True
+    done, err = SR._text_job_flags(text)
+    assert done is True
+    assert err is False
+
+
 # ══════════════════════  EXPLORATION D'ARBORESCENCE  ══════════════════════
 def _build_tree(paths, with_epw=True):
     """Écrit une arborescence de sortie synthétique pour le matériau Nb."""

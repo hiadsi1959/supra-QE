@@ -77,12 +77,83 @@ def _free_electron_bxsf(n: int = 17, ef: float = 0.25) -> str:
     return "\n".join(lines)
 
 
+def _cubic_nscf_xml() -> str:
+    """XML QE minimal : cube alat=2, grille crystal 2×2×2, une bande qui coupe E_F."""
+    kpts = []
+    evals = []
+    for iz in range(2):
+        for iy in range(2):
+            for ix in range(2):
+                kx, ky, kz = ix * 0.5, iy * 0.5, iz * 0.5
+                # cartesian 2π/alat = crystal pour le cube
+                e_ha = 0.10 + 0.40 * ((ix + iy + iz) % 2)
+                kpts.append((kx, ky, kz, e_ha))
+    ks_xml = []
+    for kx, ky, kz, e_ha in kpts:
+        ks_xml.append(
+            f"""      <ks_energies>
+        <k_point weight="0.125">{kx:.8f} {ky:.8f} {kz:.8f}</k_point>
+        <eigenvalues size="1">{e_ha:.8f}</eigenvalues>
+      </ks_energies>"""
+        )
+    return f"""<?xml version="1.0"?>
+<qes:espresso Units="Hartree atomic units">
+  <atomic_structure nat="1" alat="2.00000000000000" bravais_index="1">
+    <cell>
+      <a1>2.0 0.0 0.0</a1>
+      <a2>0.0 2.0 0.0</a2>
+      <a3>0.0 0.0 2.0</a3>
+    </cell>
+  </atomic_structure>
+  <basis_set>
+    <reciprocal_lattice>
+      <b1>1.0 0.0 0.0</b1>
+      <b2>0.0 1.0 0.0</b2>
+      <b3>0.0 0.0 1.0</b3>
+    </reciprocal_lattice>
+  </basis_set>
+  <band_structure>
+    <nbnd>1</nbnd>
+    <fermi_energy>0.250000000000000E+000</fermi_energy>
+    <nks>8</nks>
+{chr(10).join(ks_xml)}
+  </band_structure>
+</qes:espresso>
+"""
+
+
+def test_bxsf_from_qe_xml_maille_crystal_complete():
+    info = SR.bxsf_from_qe_xml(_cubic_nscf_xml())
+    assert info["ok"] is True
+    assert info["nk"] == (2, 2, 2)
+    assert info["nks"] == 8
+    assert info["ef_eV"] == pytest.approx(0.25 * SR._HA_TO_EV)
+    grid = SR.parse_bxsf(info["text"])
+    assert (grid["nx"], grid["ny"], grid["nz"]) == (3, 3, 3)
+    assert grid["bands"] and len(grid["bands"][0]) == 27
+    mesh = SR.fermi_mesh(grid)
+    assert mesh["triangles"] > 0
+
+
 def test_parse_bxsf_lit_la_grille_et_ef():
     grid = SR.parse_bxsf(_free_electron_bxsf())
     assert grid["ef_eV"] == pytest.approx(0.25)
     assert (grid["nx"], grid["ny"], grid["nz"]) == (17, 17, 17)
     assert len(grid["bands"]) == 1
     assert len(grid["bands"][0]) == 17 ** 3
+
+
+def test_refine_bxsf_grid_lisse_une_grille_grossiere():
+    coarse = SR.parse_bxsf(_free_electron_bxsf(n=9, ef=0.25))
+    refined = SR.refine_bxsf_grid(coarse, target_side=17, min_side=17)
+    # 9 < 17 → interpolation ; 17 ≮ 17 → inchangé ensuite
+    assert refined["nx"] == 17
+    assert refined.get("refined_from") == (9, 9, 9)
+    mesh = SR.fermi_mesh(coarse)
+    assert mesh["triangles"] > 80
+    assert mesh.get("refined_from") == (9, 9, 9)
+    kinds = {b.get("kind") for b in mesh["bands"]}
+    assert kinds & {"hole", "electron"}
 
 
 def test_fermi_mesh_sphere_a_le_bon_rayon():

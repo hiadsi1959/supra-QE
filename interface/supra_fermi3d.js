@@ -29,10 +29,16 @@
         varying vec3 vN;
         varying vec3 vCol;
         uniform vec3 uLight;
+        uniform vec3 uLight2;
         void main() {
-            float lam = abs(dot(normalize(vN), uLight));
-            float shade = 0.28 + 0.72 * lam;
-            gl_FragColor = vec4(vCol * shade, 1.0);
+            vec3 n = normalize(vN);
+            float d1 = abs(dot(n, normalize(uLight)));
+            float d2 = abs(dot(n, normalize(uLight2)));
+            vec3 r = reflect(-normalize(uLight), n);
+            float spec = pow(max(dot(r, vec3(0.0, 0.0, 1.0)), 0.0), 28.0);
+            float shade = 0.18 + 0.62 * d1 + 0.22 * d2;
+            vec3 col = vCol * shade + vec3(1.0, 0.97, 0.90) * spec * 0.28;
+            gl_FragColor = vec4(col, 1.0);
         }`;
 
     function compile(gl, type, src) {
@@ -164,6 +170,7 @@
             mvp: gl.getUniformLocation(prog, 'uMvp'),
             nmat: gl.getUniformLocation(prog, 'uN'),
             light: gl.getUniformLocation(prog, 'uLight'),
+            light2: gl.getUniformLocation(prog, 'uLight2'),
         };
         const vbo = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -181,9 +188,10 @@
         gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, stride, 24);
         gl.enable(gl.DEPTH_TEST);
         gl.disable(gl.CULL_FACE);
-        gl.uniform3f(loc.light, 0.35, 0.55, 0.76);
+        gl.uniform3f(loc.light, 0.42, 0.62, 0.78);
+        if (loc.light2) gl.uniform3f(loc.light2, -0.55, 0.15, 0.35);
 
-        const view = { yaw: 0.6, pitch: 0.45, dist: radius * 2.8 };
+        const view = { yaw: 0.72, pitch: 0.38, dist: radius * 2.55 };
         let alive = true;
         let raf = 0;
         let drag = null;
@@ -256,9 +264,33 @@
             canvas._fermiStop = null;
         }
         canvas._fermiStop = stop;
+        function setView(name) {
+            const d = radius * 2.55;
+            const views = {
+                iso: { yaw: 0.72, pitch: 0.38, dist: d },
+                '100': { yaw: 0, pitch: 0, dist: d },
+                '110': { yaw: Math.PI / 4, pitch: 0, dist: d },
+                '111': { yaw: Math.PI / 4, pitch: Math.atan(1 / Math.sqrt(2)), dist: d },
+            };
+            const v = views[name] || views.iso;
+            view.yaw = v.yaw;
+            view.pitch = v.pitch;
+            view.dist = v.dist;
+        }
         frame();
-        return { ok: true, triangles: mesh.triangles || Math.floor(nVert / 3), stop };
+        return {
+            ok: true,
+            triangles: mesh.triangles || Math.floor(nVert / 3),
+            stop,
+            setView,
+            bands: bands.map((b, i) => ({
+                band: b.band,
+                triangles: b.triangles,
+                kind: b.kind || null,
+                color: COLORS[i % COLORS.length],
+            })),
+        };
     }
 
-    global.SupraFermi3D = { mount };
+    global.SupraFermi3D = { mount, COLORS };
 })(typeof window !== 'undefined' ? window : globalThis);

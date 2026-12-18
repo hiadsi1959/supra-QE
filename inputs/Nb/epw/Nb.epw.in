@@ -1,4 +1,6 @@
 ! EPW pour Nb — Wannierisation + Éliashberg
+! Pression : 0 (maille d'équilibre)
+! temps / nstemp = T de l'axe imaginaire Éliashberg (Δ(T)), pas T de réseau.
 &inputepw
     prefix         = 'Nb'
     outdir         = '/home/hiadsi/supra-QE/outputs/Nb/'
@@ -31,6 +33,7 @@
 
     ! Éliashberg → Tc, Δ (non magnétique ou non collinéaire)
     eliashberg     = .true.
+    ephwrite       = .true.
     liso           = .true.
     limag          = .true.
     lpade          = .true.

@@ -1,0 +1,16 @@
+! Phonons (préparation EPW) pour Al_P10GPa
+! Pression cible 10 GPa → press = 100.0 kbar (QE)
+! Maille scalée Murnaghan (B = 76 GPa, B' = 4, a/a0 = 0.96538)
+! celldm(1) : 7.65200 → 7.38705 Bohr
+&INPUTPH
+    prefix       = 'Al'
+    outdir       = '/home/hiadsi/supra-QE/outputs/Al_P10GPa/epw/'
+    fildyn       = 'Al.dyn'
+    fildvscf     = 'Al.dvscf'
+    tr2_ph       = 1.0d-12
+    ldisp        = .true.
+    nq1          = 2
+    nq2          = 2
+    nq3          = 2
+    epsil        = .false.
+/

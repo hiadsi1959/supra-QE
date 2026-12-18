@@ -95,6 +95,9 @@ window.SUPRA_I18N = {
         "Après ph.x : regrouper <code>save/</code> avec <code>pp.py</code> si nécessaire. Sorties : T<sub>c</sub>, Δ(T), anisotropie.":
             "After ph.x: gather <code>save/</code> with <code>pp.py</code> if needed. Outputs: T<sub>c</sub>, Δ(T), anisotropy.",
 
+        "Carte <strong>Conditions</strong> (Calculs) : une pression P (GPa) scale <code>celldm(1)</code> (Murnaghan, B et B′ du matériau) et pose <code>press = 10×P</code> kbar dans le vc-relax. Clique <strong>Préparer le run sous pression</strong> pour créer <code>inputs/&lt;mat&gt;_P10GPa/</code> — le dossier P = 0 n’est pas écrasé. Prefix QE reste le symbole chimique. <code>T_max</code> EPW = Δ(T) (mettre ≲ T<sup>c</sup>) ; T de réseau = SSCHA. Phonons DFPT = T = 0 K.":
+            "Calculations <strong>Conditions</strong> card: a pressure P (GPa) scales <code>celldm(1)</code> (Murnaghan, material B and B′) and sets <code>press = 10×P</code> kbar in vc-relax. Click <strong>Prepare the pressure run</strong> to create <code>inputs/&lt;mat&gt;_P10GPa/</code> — the P = 0 folder is not overwritten. The QE prefix stays the chemical symbol. EPW <code>T_max</code> = Δ(T) (set ≲ T<sup>c</sup>); lattice T = SSCHA. DFPT phonons = T = 0 K.",
+
         "Grilles k/q à ratio entier (k ≫ q), μ* (voie classique), fenêtres EPW. Générer les inputs, lancer l’étape ou le workflow complet. Le panneau d’enchaînement suit le marqueur <code>JOB DONE</code>. Après le SCF : si le matériau n’est <strong>pas métallique</strong> (pas de surface de Fermi), la chaîne e–p / T<sup>c</sup> s’arrête.":
             "k/q grids with integer ratio (k ≫ q), μ* (classic route), EPW windows. Generate inputs, run a step or the full workflow. The chain panel follows the <code>JOB DONE</code> marker. After SCF: if the material is <strong>not metallic</strong> (no Fermi surface), the e–ph / T<sup>c</sup> chain stops.",
 
@@ -324,6 +327,21 @@ window.SUPRA_I18N = {
         "Prérequis structural": "Structural prerequisite",
         "Chaînes WF1 et WF2": "WF1 and WF2 chains",
         "Paramètres et exécution": "Parameters and execution",
+        "P / T": "P / T",
+        "Pression et température": "Pressure and temperature",
+        "Conditions — pression et température": "Conditions — pressure and temperature",
+        "Pression (GPa)": "Pressure (GPa)",
+        "B (GPa)": "B (GPa)",
+        "B₀ à P=0 (GPa)": "B₀ at P=0 (GPa)",
+        "B′": "B′",
+        "B′₀ = dB/dP": "B′₀ = dB/dP",
+        "Préparer le run sous pression": "Prepare the pressure run",
+        "Deux températures distinctes": "Two distinct temperatures",
+        "nstemp (points Δ(T))": "nstemp (Δ(T) points)",
+        "T_max Éliashberg (K) — pas T réseau": "Éliashberg T_max (K) — not lattice T",
+        "T réseau (K) — SSCHA": "Lattice T (K) — SSCHA",
+        "Isoler P>0 dans <mat>_PxxGPa (recommandé : le Nb à P = 0 reste intact).":
+            "Isolate P>0 in <mat>_PxxGPa (recommended: P = 0 Nb is left intact).",
         "Exploitation des résultats": "Results analysis",
         "WF1 — classique": "WF1 — classic",
         "WF2 — EPW": "WF2 — EPW",

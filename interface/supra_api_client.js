@@ -183,6 +183,13 @@
                 body: { material, bxsf_path },
             }),
 
+        /** Écrit un .bxsf depuis le XML NSCF si fs.x ne peut pas (grille crystal). */
+        ensureBxsf: ({ material, force } = {}) =>
+            _request('/api/viz/ensure-bxsf', {
+                method: 'POST',
+                body: { material, force: !!force },
+            }),
+
         listRelaxed: () => _request('/api/relaxed/list'),
 
         // matériaux

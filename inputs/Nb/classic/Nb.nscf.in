@@ -8,7 +8,7 @@
 &SYSTEM
     ibrav = 3
     celldm(1) = 6.32900000
-    nat   = 2
+    nat   = 1
     ntyp  = 1
     ecutwfc = 60.00
     ecutrho = 480.00
@@ -27,7 +27,6 @@ ATOMIC_SPECIES
 
 ATOMIC_POSITIONS crystal
   Nb    0.0000000000   0.0000000000   0.0000000000
-  Nb    0.5000000000   0.5000000000   0.5000000000
 
 K_POINTS automatic
   24 24 24  0 0 0

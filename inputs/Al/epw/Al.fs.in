@@ -1,0 +1,9 @@
+! Surface de Fermi → XCrySDen (standard QE / Supra-QE)
+! 1. fs.x < Al.fs.in > Al.fs.out
+! 2. xcrysden --bxsf Al.bxsf
+! Prérequis : pw.x SCF + NSCF (grille k régulière)
+
+&fermi
+  prefix = 'Al'
+  outdir = '/home/hiadsi/supra-QE/outputs/Al/epw/'
+/

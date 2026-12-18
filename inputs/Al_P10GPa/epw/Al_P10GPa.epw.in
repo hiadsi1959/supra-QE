@@ -1,0 +1,59 @@
+! EPW pour Al_P10GPa — Wannierisation + Éliashberg
+! Pression cible 10 GPa → press = 100.0 kbar (QE)
+! Maille scalée Murnaghan (B = 76 GPa, B' = 4, a/a0 = 0.96538)
+! celldm(1) : 7.65200 → 7.38705 Bohr
+! temps / nstemp = T de l'axe imaginaire Éliashberg (Δ(T)), pas T de réseau.
+&inputepw
+    prefix         = 'Al'
+    outdir         = '/home/hiadsi/supra-QE/outputs/Al_P10GPa/epw/'
+    amass(1)  = 26.9815
+
+    dvscf_dir      = 'save/'
+
+    elph           = .true.
+    epbwrite       = .true.
+    epbread        = .false.
+    epwwrite       = .true.
+    epwread        = .false.
+    etf_mem        = 1
+
+    ! Wannierisation
+    wannierize     = .true.
+    ! Projections auto : Al:sp3 (nbndsub = 4). À vérifier sur les bandes.
+    nbndsub        = 4
+    num_iter       = 500
+    ! Fenêtres Wannier (eV QE absolus, pas EF=0) :
+    ! calculées automatiquement au lancement depuis le NSCF.
+    proj(1)   = 'Al:sp3'
+
+    ! Surface de Fermi / smearing
+    fsthick        = 0.4000
+    degaussw       = 0.0500
+    degaussq       = 0.5000
+    nsmear         = 1
+    delta_smear    = 0.0400
+
+    ! Éliashberg → Tc, Δ (non magnétique ou non collinéaire)
+    eliashberg     = .true.
+    ephwrite       = .true.
+    liso           = .true.
+    limag          = .true.
+    lpade          = .true.
+    lacon          = .false.
+    conv_thr_iaxis = 1.0d-3
+    conv_thr_racon = 1.0d-3
+    muc            = 0.1000
+    wscut          = 1.0000
+    nstemp         = 8
+    temps          = 8.0000
+
+    ! Grilles
+    nk1 = 4, nk2 = 4, nk3 = 4
+    nq1 = 2, nq2 = 2, nq3 = 2
+    nkf1 = 6, nkf2 = 6, nkf3 = 6
+    nqf1 = 6, nqf2 = 6, nqf3 = 6
+    dis_win_min    = -1.4695
+    dis_win_max    = 33.5305
+    dis_froz_min    = 16.5305
+    dis_froz_max    = 20.5305
+/

@@ -1,0 +1,6 @@
+&INPUT
+    fildyn = 'Al.dyn'
+    flfrc  = 'ifc.fc'
+    zasr   = 'simple'
+    la2F   = .true.
+/
