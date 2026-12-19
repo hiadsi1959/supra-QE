@@ -98,10 +98,14 @@ ${PROJET}/*.pid
 ${PROJET}/outputs
 ${PROJET}/.pytest_cache
 ${PROJET}/.git
+${PROJET}/.cursor
+${PROJET}/.claude
 ${PROJET}/thermo_pw
 ${PROJET}/*.tar.gz
 ${PROJET}/bin/*.x
 ${PROJET}/bin/pp.py
+${PROJET}/input_tmp.in
+*_outdir
 EXCLURE
 
 if [[ "$INCLUDE_OUTPUTS" -eq 1 ]]; then
