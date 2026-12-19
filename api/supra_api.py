@@ -1195,6 +1195,8 @@ def _out_flags(path: Path) -> Tuple[bool, bool, Optional[str]]:
         job_done = True
     if _QE_DISK_FULL_RE.search(seg):
         return job_done, True, 'disk_full'
+    if re.search(r'Error in routine\s+estimate_tc_gap', seg, re.I):
+        return job_done, True, 'eliashberg_gap'
     err_match = _QE_ERROR_RE.search(seg)
     if not err_match:
         return job_done, False, None

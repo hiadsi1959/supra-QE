@@ -18,7 +18,7 @@
     nbnd = 12
 /
 &ELECTRONS
-    conv_thr     = 1.0d-10
+    conv_thr     = 1.0d-8
     diagonalization = 'cg'
 /
 ATOMIC_SPECIES

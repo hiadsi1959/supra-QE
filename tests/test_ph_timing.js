@@ -230,6 +230,39 @@ if (remFakeDone.remaining > 60) {
     process.exit(1);
 }
 
+/* --- EPW : étapes du journal, pas un 12 % fixe, pas JOB DONE --- */
+const epwStart = '     Program EPW v.6.1 starts on 18Dec2026 at 18:31:55\n';
+const epwProg0 = ST.progressFromOutText('epw', epwStart, ctx);
+if (epwProg0.fraction > 0.15 || epwProg0.detail === 'ph.x') {
+    console.error('FAIL epw start fraction', epwProg0);
+    process.exit(1);
+}
+
+const epwMid = epwStart
+    + '     Calculating kgmap\n     Progress kgmap: ####\n'
+    + '     irreducible q point #    4\n';
+const epwProgQ = ST.progressFromOutText('epw', epwMid, ctx);
+if (epwProgQ.fraction < 0.40 || epwProgQ.fraction > 0.53 || !/q irr/.test(epwProgQ.detail)) {
+    console.error('FAIL epw irr-q must outrank leftover kgmap', epwProgQ);
+    process.exit(1);
+}
+
+const epwLam = epwMid
+    + '     Finish writing .ephmat files\n'
+    + '     Electron-phonon coupling strength =    0.2320395\n';
+const epwProgL = ST.progressFromOutText('epw', epwLam, ctx);
+if (Math.abs(epwProgL.fraction - 0.78) > 0.02 || epwProgL.detail !== 'λ') {
+    console.error('FAIL epw lambda stage', epwProgL);
+    process.exit(1);
+}
+
+const epwDone = epwLam + '     Total program execution      12.0 secs CPU\n';
+const epwProgD = ST.progressFromOutText('epw', epwDone, ctx);
+if (epwProgD.fraction < 0.995) {
+    console.error('FAIL epw Total program execution is done', epwProgD);
+    process.exit(1);
+}
+
 console.log('OK ph timing tests', {
     nIrr,
     fraction: prog.fraction,

@@ -187,6 +187,48 @@ def test_validate_cell_refuses_ph_on_bcc_supercell(tmp_path):
     assert err and "ibrav=3" in err
 
 
+def test_find_nscf_out_accepts_pressure_folder_name(tmp_path):
+    """Run isolé _P10GPa : prefix = Al, sortie = Al_P10GPa.nscf.out."""
+    work = tmp_path / "Al_P10GPa"
+    epw_dir = work / "epw"
+    epw_dir.mkdir(parents=True)
+    inp = epw_dir / "Al.epw.in"
+    inp.write_text("&inputepw\n    prefix = 'Al'\n    nk1 = 2, nk2 = 2, nk3 = 2\n/\n", encoding="utf-8")
+    nscf = epw_dir / "Al_P10GPa.nscf.out"
+    nscf.write_text("     number of k points=    8\n     the Fermi energy is  19.0 ev\n", encoding="utf-8")
+    found = EPWPF.find_nscf_out(inp, work)
+    assert found is not None
+    assert found.resolve() == nscf.resolve()
+
+
+def test_find_nscf_out_prefers_prefix_name(tmp_path):
+    inp = tmp_path / "Al.epw.in"
+    inp.write_text("&inputepw\n    prefix = 'Al'\n/\n", encoding="utf-8")
+    pref = tmp_path / "Al.nscf.out"
+    other = tmp_path / "Al_P10GPa.nscf.out"
+    pref.write_text("prefix\n", encoding="utf-8")
+    other.write_text("folder\n", encoding="utf-8")
+    found = EPWPF.find_nscf_out(inp, tmp_path)
+    assert found.resolve() == pref.resolve()
+
+
+def test_prepare_epw_launch_reads_pressure_folder_nscf(tmp_path):
+    work = tmp_path / "Al_P10GPa"
+    work.mkdir()
+    inp = work / "Al.epw.in"
+    inp.write_text(
+        "&inputepw\n    prefix = 'Al'\n    nbndsub = 4\n    nk1 = 2, nk2 = 2, nk3 = 2\n/\n",
+        encoding="utf-8",
+    )
+    (work / "Al_P10GPa.nscf.out").write_text(
+        NSCF_SNIPPET.replace("number of k points=    4", "number of k points=    8"),
+        encoding="utf-8",
+    )
+    err, notes = EPWPF.prepare_epw_launch(inp, work)
+    assert err is None
+    assert any("8 k-points" in n or "2×2×2" in n for n in notes)
+
+
 def test_prepare_nscf_launch_rewrites_automatic(tmp_path):
     epw_dir = tmp_path / "epw"
     epw_dir.mkdir()

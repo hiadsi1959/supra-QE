@@ -17,6 +17,12 @@ ni l’API `/api/results/explore`.
 - [x] Bandeau synthèse rappelant SCF partagé vs vrai EPW.
 - [ ] (Option) Masquer la courbe « compare » dans Spectres en mode voie active — non fait volontairement (moins de risque).
 
+## P1 vers 18/20 (18 déc. 2026 — sans cassure)
+
+- [x] README / workflow : NSCF EPW **sans** `nosym` (plus « crystal + nosym »).
+- [x] `find_nscf_out` : `prefix.nscf.out` **ou** `<dossier>.nscf.out` (`_P10GPa`).
+- [x] Chrono : libellé et % portent `epw.x` / `pw.x` / `ph.x` ; EPW 6.1 « Total program execution » = terminé.
+
 ## Clarté sans cassure (17 déc. 2026)
 
 - [x] Guide : section « 0. Pourquoi ces calculs » (λ, NC, deux voies) — **sans** retirer le choix WF1/WF2.

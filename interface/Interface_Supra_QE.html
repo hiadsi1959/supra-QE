@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Supra-QE v1.5.11 — Tc phonon (classique · EPW)</title>
+    <title>Supra-QE v1.5.12 — Tc phonon (classique · EPW)</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%8A%3C/text%3E%3C/svg%3E">
-    <meta name="supra-ui-version" content="v1.5.11">
+    <meta name="supra-ui-version" content="v1.5.12">
     <script>
     (function () {
         try {
@@ -2863,6 +2863,18 @@
             font-size: 0.88em;
             border: 1px solid var(--success);
         }
+        .calc-error-banner {
+            display: none;
+            margin: 0 0 12px 0;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: var(--error-bg);
+            color: var(--alert-error-fg);
+            font-weight: 700;
+            font-size: 0.88em;
+            border: 1px solid var(--error);
+        }
+        .calc-card[data-state="error"] .calc-error-banner { display: block; }
         .calc-card[data-state="completed"] .calc-done-banner { display: block; }
         .calc-card[data-state="completed"] .calc-next-banner { display: none !important; }
         .calc-card[data-state="completed"].is-next {
@@ -3703,7 +3715,7 @@
                 <div class="sh-header-title-frame">
                     <h1>Supra-QE — Propriétés supraconductrices</h1>
                     <div class="sh-header-badges" role="status" aria-label="Version et modes magnétiques">
-                        <span class="sh-app-version" title="Version applicative Supra-QE">v1.5.11</span>
+                        <span class="sh-app-version" title="Version applicative Supra-QE">v1.5.12</span>
                         <span class="sh-app-magnetism" title="Non magnétique, spin collinéaire, non collinéaire, SOC">magnétique &amp; non magnétique</span>
                     </div>
                     <p>Température critique T<sub>c</sub> — deux voies : <strong>WF1 Classique</strong> et <strong>WF2 EPW</strong>.</p>
@@ -5747,10 +5759,10 @@
     <script src="supra_inputs.js?v=20261218-pp16"></script>
     <script src="supra_api_client.js?v=20261218-pp12"></script>
     <script src="supra_plots.js?v=20261218-pp10"></script>
-    <script src="supra_timing.js?v=20261218-pp10"></script>
-    <script src="supra_state.js?v=20261218-pp10"></script>
+    <script src="supra_timing.js?v=20261218-p18"></script>
+    <script src="supra_state.js?v=20261218-p18b"></script>
     <script src="supra_fermi3d.js?v=20261218-pp13"></script>
-    <script src="supra_app.js?v=20261218-pp16"></script>
+    <script src="supra_app.js?v=20261218-p18c"></script>
     <script src="supra_i18n_dict.js?v=20261218-pp16"></script>
     <script src="supra_i18n.js?v=20261218-pp10"></script>
     <script>

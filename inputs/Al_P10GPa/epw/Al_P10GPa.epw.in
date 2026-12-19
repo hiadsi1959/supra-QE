@@ -1,6 +1,6 @@
 ! EPW pour Al_P10GPa — Wannierisation + Éliashberg
 ! Pression cible 10 GPa → press = 100.0 kbar (QE)
-! Maille scalée Murnaghan (B = 76 GPa, B' = 4, a/a0 = 0.96538)
+! Murnaghan : B0 = 76 GPa, B'0 = 4 (P=0) ; B(P) = 116 GPa ; a/a0 = 0.96538
 ! celldm(1) : 7.65200 → 7.38705 Bohr
 ! temps / nstemp = T de l'axe imaginaire Éliashberg (Δ(T)), pas T de réseau.
 &inputepw

@@ -324,7 +324,7 @@ dans un dossier `save/` (script `pp.py` livré avec EPW).
 |-------|----------------------------------------------------------------------|
 | ph.x  | lancé **juste après le SCF**, `fildvscf` sauvegardé, **sans** `electron_phonon=interpolated` |
 | save/ | `python3 $EPW/bin/pp.py` regroupe `*.dyn*` et `_ph0/*.dvscf*` — lu par `dvscf_dir` |
-| NSCF  | lancé **après** `ph.x` : grille `k` **modeste et uniforme** (6³ ou 8³), `nbnd` **élevé** |
+| NSCF  | lancé **après** `ph.x` : `K_POINTS crystal` = `nk1×nk2×nk3` (grille **complète**, **sans** `nosym` — EPW ≥5.3), `nbnd` **élevé** |
 | epw.x | `nk1,nk2,nk3` == grille NSCF, `nq1,nq2,nq3` == grille ph.x            |
 
 ### Fenêtres de Wannier (énergies en eV, EF = 0)
@@ -392,7 +392,7 @@ détecté) — **ne relance pas** la même étape en parallèle.
 | **⏳ actif · log silencieux** | QE tourne, journal peu ou pas mis à jour | Attendre · **↻ Revérifier** · `tail -f` sur le `.out` |
 | **⚠ journal figé · à confirmer** | Pas d’écriture depuis ~15 min, détection processus incertaine | `./DEMARRER.sh` si l’API a été relancée · **↻ Revérifier** · `pgrep -af ph.x` |
 | **⏸ interrompu · reprise possible** | Pas de `JOB DONE`, fichiers de reprise présents | **♻️ Reprendre** sur la carte (recover ph.x / restart pw.x) |
-| **❌ interrompu / erreur** | Processus absent, pas de `JOB DONE` | Lire le `.out` · **♻️ Reprendre** ou relancer l’étape après correction |
+| **❌ erreur QE** | Processus absent, signature d’erreur dans le `.out` | Lire le journal · corriger · relancer l’étape |
 
 L’enchaînement se **rafraîchit automatiquement** (~15 s) tant qu’un calcul est considéré actif.
 

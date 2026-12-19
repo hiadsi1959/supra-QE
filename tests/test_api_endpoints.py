@@ -590,6 +590,28 @@ def test_api_file_stat_reports_job_done_for_finished_output(client, _isolated_pa
     assert info["has_error"] is False
 
 
+def test_api_file_stat_flags_eliashberg_gap_not_hang(client, _isolated_paths):
+    """Al smoke : λ écrit puis estimate_tc_gap — erreur QE, pas une interruption."""
+    out = _isolated_paths["outputs"] / "Al" / "epw" / "Al.epw.out"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        "     Program EPW v.6.1 starts on 18Dec2026 at 21:03:38\n"
+        "     Electron-phonon coupling strength =    0.1005705\n"
+        " %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n"
+        "     Error in routine estimate_tc_gap (1):\n"
+        "     initial guess for gap edge should be > 0.d0\n"
+        " %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n"
+        "     stopping ...\n"
+        "Abort(1) on node 0 (rank 0 in comm 0): application called MPI_Abort\n",
+        encoding="utf-8",
+    )
+    resp = _post(client, "/api/file/stat", {"path": "outputs/Al/epw/Al.epw.out"})
+    info = resp.get_json()["results"]["outputs/Al/epw/Al.epw.out"]
+    assert info["job_done"] is False
+    assert info["has_error"] is True
+    assert info.get("error_kind") == "eliashberg_gap"
+
+
 def test_api_file_stat_flags_qe_error_output(client, _isolated_paths):
     out = _isolated_paths["outputs"] / "Nb" / "classic" / "Nb.nscf.out"
     out.parent.mkdir(parents=True, exist_ok=True)

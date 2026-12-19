@@ -1353,7 +1353,7 @@
 
     const CHAIN_BADGE = {
         done:           { cls: 'ok',   txt: '✅ terminé' },
-        failed:         { cls: 'err',  txt: '❌ interrompu / erreur' },
+        failed:         { cls: 'err',  txt: '❌ erreur QE' },
         ready:          { cls: 'warn', txt: '⏳ à lancer' },
         blocked:        { cls: '',     txt: '🔒 en attente' },
         running:        { cls: 'warn', txt: '⚡ en cours' },
@@ -1363,6 +1363,9 @@
     };
 
     function chainBadgeFor(state, st) {
+        if (state === 'failed' && st?.error_kind === 'eliashberg_gap') {
+            return { cls: 'err', txt: '❌ λ trop petit (Éliashberg)' };
+        }
         if (state === 'interrupted' && st?.error_kind === 'disk_full') {
             return { cls: 'err', txt: '💾 disque plein · libère puis Reprendre' };
         }
@@ -1404,6 +1407,12 @@
             return `<div class="chain-why muted">`
                 + `Journal sans écriture récente (~15 min) — <em>ce n'est pas un échec automatique</em>. `
                 + `${tail}</div>`;
+        }
+        if (state === 'failed' && st.error_kind === 'eliashberg_gap') {
+            return `<div class="chain-why">EPW a écrit α²F et λ, puis Éliashberg a abort `
+                + `(<code>estimate_tc_gap</code> : λ trop petit sur cette grille). `
+                + `<strong>Ce n’est pas un hang</strong> — pas de ♻️ Reprendre. `
+                + `Densifie q / nkf, ou reste sur McMillan.</div>`;
         }
         if (state === 'failed' && st.has_error) {
             return `<div class="chain-why">Erreur QE dans le journal — ouvre 📊 Suivi `
@@ -1658,6 +1667,20 @@
                     <strong>${next.num} — ${next.nom}</strong> (<code>${next.prog}</code>) est <strong>en cours</strong>
                     — ce n'est pas un blocage. Badge sur la ligne ci-dessus · <strong>🔍 Calcul figé ?</strong> si le journal ne bouge plus.
                 </div>`;
+            } else if (state === 'failed') {
+                const stFail = APP.chain?.steps?.[next.type];
+                if (stFail?.error_kind === 'eliashberg_gap') {
+                    foot = `<div class="chain-foot warn">
+                        <strong>${next.num} — ${next.nom}</strong> : λ est calculé, mais
+                        Éliashberg a abort (λ trop petit). <strong>Pas un hang</strong> —
+                        📊 Suivi, puis densifie la grille q. Ne clique pas Reprendre.
+                    </div>`;
+                } else {
+                    foot = `<div class="chain-foot warn">
+                        <strong>${next.num} — ${next.nom}</strong> : <strong>erreur QE</strong>
+                        (processus arrêté). Ouvre 📊 Suivi — ce n’est pas une interruption.
+                    </div>`;
+                }
             } else if (state === 'interrupted') {
                 const st = APP.chain?.steps?.[next.type];
                 if (st?.error_kind === 'disk_full') {
@@ -4629,6 +4652,7 @@
                 <span class="calc-num" aria-hidden="true">${c.num}</span>
                 <div class="calc-body">
                     <div class="calc-done-banner">✅ Terminé — JOB DONE validé pour cette étape</div>
+                    <div class="calc-error-banner">❌ Erreur QE — epw.x n’est plus en cours (pas un hang). Ouvre 📊 Suivi.</div>
                     <div class="calc-next-banner">▶ Prochaine étape — lance celle-ci</div>
                     <div class="calc-running-banner">⚡ Calcul en cours — laisse tourner · 📊 Suivi pour le journal</div>
                     <div class="calc-head">
@@ -6655,13 +6679,16 @@
                 const remShow = SupraTiming.displayRemainingSeconds(clk, r);
                 const pct = Math.round((r.progress || 0) * 100);
                 liveEl.hidden = false;
+                const progName = STEP_QE_PROGRAM[clk.type] || 'QE';
                 const srcNote = clk.clockSource === 'process'
-                    ? ' <span class="muted">(depuis processus ph.x)</span>'
+                    ? ` <span class="muted">(depuis processus ${escapeHtml(progName)})</span>`
                     : (clk.clockSource === 'out' && clk.startedFromOut
                         ? ' <span class="muted">(depuis .out)</span>' : '');
                 let remTxt;
                 if (r.remainderUnpredictable) {
-                    remTxt = '<strong>non prévisible</strong> <span class="muted">(ph.x silencieux · plan dépassé — laisse tourner)</span>';
+                    remTxt = '<strong>non prévisible</strong> <span class="muted">('
+                        + escapeHtml(progName)
+                        + ' silencieux · plan dépassé — laisse tourner)</span>';
                 } else if (r.remainderUncertain) {
                     remTxt = `≥ <strong>${SupraTiming.formatDuration(remShow, { live: true })}</strong> <span class="muted">(décompte · plafond journal silencieux)</span>`;
                 } else {

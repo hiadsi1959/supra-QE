@@ -520,7 +520,20 @@ def validate_cell_for_launch(program: str, input_path: Path, workdir: Path) -> O
     return None
 
 
+def _run_folder_stem(path: Optional[Path]) -> Optional[str]:
+    """Nom de run (Al_P10GPa) depuis un dossier epw/classic/outputs."""
+    if path is None:
+        return None
+    name = path.name
+    if name.lower() in ("epw", "classic", "sscha", "inputs", "outputs"):
+        return _run_folder_stem(path.parent)
+    if not name or name in (".", "/"):
+        return None
+    return name
+
+
 def find_nscf_out(epw_input: Path, workdir: Path, output_path: Optional[Path] = None) -> Optional[Path]:
+    """prefix.nscf.out d'abord ; sinon <dossier>.nscf.out (runs _P10GPa)."""
     prefix = "pwscf"
     try:
         t = epw_input.read_text(encoding="utf-8", errors="replace")
@@ -529,19 +542,60 @@ def find_nscf_out(epw_input: Path, workdir: Path, output_path: Optional[Path] = 
             prefix = m.group(1)
     except OSError:
         pass
-    names = [f"{prefix}.nscf.out"]
-    dirs = [
-        workdir / "epw",
-        workdir,
-        epw_input.parent,
-    ]
-    if output_path is not None:
-        dirs.append(output_path.parent)
+
+    names: List[str] = []
+
+    def _add(name: Optional[str]) -> None:
+        if name and name not in names:
+            names.append(name)
+
+    _add(f"{prefix}.nscf.out")
+    for p in (workdir, epw_input.parent,
+              None if output_path is None else output_path.parent,
+              output_path):
+        if p is None:
+            continue
+        n = p.name
+        if n.endswith(".epw.out"):
+            _add(n[:-8] + ".nscf.out")
+        elif n.endswith(".nscf.out"):
+            _add(n)
+        else:
+            stem = _run_folder_stem(p)
+            if stem:
+                _add(f"{stem}.nscf.out")
+
+    dirs: List[Path] = []
+    for d in (workdir / "epw", workdir, epw_input.parent,
+              None if output_path is None else output_path.parent):
+        if d is not None and d not in dirs:
+            dirs.append(d)
+
     for d in dirs:
         for name in names:
-            p = d / name
-            if p.is_file():
-                return p
+            cand = d / name
+            if cand.is_file():
+                return cand
+
+    # Dossier pression : Al_P10GPa.nscf.out alors que prefix = Al.
+    hits: List[Path] = []
+    seen = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for cand in sorted(d.glob("*.nscf.out")):
+            stem = cand.name[:-9] if cand.name.endswith(".nscf.out") else ""
+            if stem != prefix and not stem.startswith(prefix + "_"):
+                continue
+            try:
+                key = str(cand.resolve())
+            except OSError:
+                key = str(cand)
+            if key not in seen:
+                seen.add(key)
+                hits.append(cand)
+    if hits:
+        return hits[0]
     return None
 
 
@@ -600,8 +654,8 @@ def prepare_epw_launch(
     if nscf_out_p is None:
         input_path.write_text(text, encoding="utf-8")
         return (
-            "NSCF EPW introuvable (prefix.nscf.out). Lance le NSCF EPW "
-            "avec la grille crystal nk1×nk2×nk3 avant epw.x.",
+            "NSCF EPW introuvable (prefix.nscf.out ou <dossier>.nscf.out). "
+            "Lance le NSCF EPW avec la grille crystal nk1×nk2×nk3 avant epw.x.",
             notes,
         )
     try:

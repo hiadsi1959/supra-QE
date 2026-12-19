@@ -46,6 +46,8 @@ assert.strictEqual(S.stepState(ctx(fauxRun)), 'interrupted');
 
 // --- Erreur QE -----------------------------------------------------------
 assert.strictEqual(S.stepState(ctx({ exists: true, failed: true, has_error: true })), 'failed');
+assert.deepStrictEqual(S.visualForState('failed'), { dataState: 'error', label: 'erreur QE' },
+    'un planté QE ne doit pas s’afficher « interrompu » (ça ressemble à une pause)');
 // Disque plein : checkpoint encore là → Reprendre reste l'action, pas « en cours ».
 const diskFull = {
     exists: true, resumable: true, resume_kind: 'ph_recover',

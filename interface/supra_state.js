@@ -79,7 +79,7 @@
             case 'running_quiet': return { dataState: 'running_quiet', label: 'en cours' };
             case 'log_inactive':  return { dataState: 'error', label: 'journal figé' };
             case 'interrupted':   return { dataState: 'interrupted', label: 'reprise' };
-            case 'failed':        return { dataState: 'error', label: 'interrompu' };
+            case 'failed':        return { dataState: 'error', label: 'erreur QE' };
             case 'ready':         return { dataState: 'ready', label: 'prêt' };
             case 'blocked':
             default:              return { dataState: 'ready', label: 'en attente' };

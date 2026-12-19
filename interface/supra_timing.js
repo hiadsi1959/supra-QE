@@ -447,6 +447,50 @@
         return first;
     }
 
+    /**
+     * Étapes EPW 6.1 (ordre du journal). Marqueurs du plus avancé au plus
+     * tôt : un kgmap resté plus haut dans le fichier ne doit pas masquer λ.
+     */
+    function epwProgressFromOut(seg) {
+        const text = String(seg || '');
+        if (/JOB DONE/i.test(text) || /Total program execution/i.test(text)) {
+            return { fraction: 1, detail: 'terminé' };
+        }
+        const stages = [
+            [/Solve isotropic Eliashberg equations on imaginary-axis/i, 0.90, 'Éliashberg imag.'],
+            [/Electron-phonon coupling strength/i, 0.78, 'λ'],
+            [/Solve isotropic Eliashberg/i, 0.72, 'Éliashberg'],
+            [/Finish writing \.ephmat/i, 0.62, 'ephmat'],
+            [/Finish mapping k/i, 0.58, 'maillage k+q'],
+            [/Using uniform q-mesh/i, 0.55, 'interpolation'],
+            [/Bloch2wan/i, 0.50, 'Bloch→Wannier'],
+            [/irreducible q point #/i, 0.45, 'q irr.'],
+            [/Calculating kgmap|Progress kgmap/i, 0.40, 'kgmap'],
+            [/Wannier Function centers|Running Wannier90/i, 0.32, 'Wannier'],
+            [/Wannierization on|Initializing Wannier90/i, 0.22, 'Wannierisation'],
+            [/Program\s+EPW/i, 0.06, 'démarrage'],
+        ];
+        for (let i = 0; i < stages.length; i++) {
+            const re = stages[i][0];
+            const frac = stages[i][1];
+            const detail = stages[i][2];
+            if (!re.test(text)) continue;
+            if (detail === 'q irr.') {
+                const all = text.match(/irreducible q point #\s+(\d+)/gi) || [];
+                const last = all.length
+                    ? all[all.length - 1].match(/(\d+)\s*$/)
+                    : null;
+                const n = last ? parseInt(last[1], 10) : 0;
+                return {
+                    fraction: Math.min(0.52, 0.42 + Math.min(Math.max(n, 1), 10) * 0.008),
+                    detail: n ? `q irr. ${n}` : 'q irr.',
+                };
+            }
+            return { fraction: frac, detail };
+        }
+        return { fraction: 0.06, detail: 'epw.x' };
+    }
+
     /** Progression lue dans une sortie .out (sans appeler le serveur). */
     function qeOutActiveSegment(text) {
         let idx = 0;
@@ -463,7 +507,11 @@
 
     function progressFromOutText(type, text, ctx) {
         if (!text) return { fraction: 0.02, detail: '' };
-        if (type !== 'ph' && /JOB DONE/i.test(qeOutActiveSegment(text))) {
+        const activeSeg = (type !== 'ph') ? qeOutActiveSegment(text) : '';
+        if (type !== 'ph' && /JOB DONE/i.test(activeSeg)) {
+            return { fraction: 1, detail: 'terminé' };
+        }
+        if (type === 'epw' && /Total program execution/i.test(activeSeg)) {
             return { fraction: 1, detail: 'terminé' };
         }
 
@@ -548,8 +596,7 @@
             return { fraction: frac, detail: it ? `${it} itér.` : 'démarrage' };
         }
         if (type === 'epw') {
-            const frac = /Electron-phonon coupling/i.test(text) ? 0.75 : 0.12;
-            return { fraction: frac, detail: 'epw.x' };
+            return epwProgressFromOut(activeSeg || qeOutActiveSegment(text));
         }
         if (type === 'q2r' || type === 'matdyn') {
             return { fraction: 0.5, detail: type };

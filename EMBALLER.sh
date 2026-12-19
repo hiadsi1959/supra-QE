@@ -55,7 +55,7 @@ ARCHIVE="${ARCHIVE:-$ARCHIVE_DEFAUT}"
 
 echo ""
 echo "  ╔══════════════════════════════════════════════════════════╗"
-echo "  ║   Supra-QE v1.4 — Emballage pour transfert               ║"
+echo "  ║   Supra-QE v1.5.12 — Emballage pour transfert            ║"
 echo "  ╚══════════════════════════════════════════════════════════╝"
 echo ""
 echo "  Projet   : $HERE"
